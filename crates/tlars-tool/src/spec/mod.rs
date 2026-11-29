@@ -140,6 +140,7 @@ pub fn build_tool(input: ToolInput<'_>) -> Result<Tool, SpecError> {
         postcondition_error: None,
         counter_example: CounterExampleDef::Absent,
         symmetry: Box::new([]),
+        symmetry_keeps_shapes: false,
         temporal: crate::tool::Temporal { fairness: Box::new([]), properties: Box::new([]), spec: None },
         fp64: crate::fp64::Fp64::new(globals.fp_index),
         tlc_caches: std::sync::Mutex::new(Default::default()),
@@ -870,6 +871,7 @@ fn process_config(config: &ModelConfig, tool: &mut Tool, defns: &Defns, unproces
     tool.action_constraints = action_constraints.into();
     tool.view = view;
     tool.alias = alias;
+    tool.symmetry_keeps_shapes = crate::symmetry::moves_only_untyped(&symmetry, &tool.model_values);
     tool.symmetry = symmetry;
     tool.postconditions = postconditions;
     tool.postcondition_error = postcondition_error;

@@ -157,6 +157,9 @@ pub struct Tool {
     pub(crate) counter_example: CounterExampleDef,
     /// Closed permutation group of SYMMETRY (`MVPerms`), empty if none.
     pub(crate) symmetry: Box<[MvPerm]>,
+    /// [`crate::symmetry::moves_only_untyped`] of the group, which lets a set-valued
+    /// variable be compared without building its permutations.
+    pub(crate) symmetry_keeps_shapes: bool,
     pub(crate) temporal: Temporal,
     pub(crate) fp64: Fp64,
     pub(crate) globals: TlcGlobals,

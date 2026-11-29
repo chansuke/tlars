@@ -316,6 +316,12 @@ impl<'t> Ev<'t> {
     /// variable by variable in `vars[]` order. A permutation whose first differing value is
     /// larger is abandoned, because `perms` is the cross product of the symmetry sets.
     /// `None` means no permutation beat the state itself.
+    ///
+    /// A set-valued variable that [`crate::symmetry::SetOrbit`] admits is compared without
+    /// sorting its permuted copy, and the copy is built only for a permutation that is not
+    /// abandoned there. Neither changes what TLC observes: the shortcut admits only sets on
+    /// which no `permute` or `compareTo` can fail, and debug builds check its answer
+    /// against TLC's path.
     fn symmetry_min(&mut self, s: &State) -> EvalResult<Option<Vec<crate::value::Value>>> {
         if self.tool.symmetry.is_empty() {
             return Ok(None);
@@ -324,13 +330,45 @@ impl<'t> Ev<'t> {
         // The group is frozen in the shared tool, whose borrow outlives `self`.
         let tool: &'t Tool = self.tool;
         let mut min_vals: Option<Vec<crate::value::Value>> = None;
+        // Per variable, decided at its first comparison: whether its set can be compared
+        // without building each permutation of it.
+        let mut orbits: Vec<Option<Option<crate::symmetry::SetOrbit>>> = (0..sz).map(|_| None).collect();
         for i in 0..tool.symmetry.len() {
+            let perm = &tool.symmetry[i];
             let mut cmp = std::cmp::Ordering::Equal;
             let mut vals: Vec<crate::value::Value> = Vec::with_capacity(sz);
             let mut abandoned = false;
             for j in 0..sz {
                 let own = s.get(tool.vars.slot(j));
-                let permuted = own.permute(self, &tool.symmetry[i])?.unwrap_or_else(|| own.clone());
+                if cmp == std::cmp::Ordering::Equal {
+                    if orbits[j].is_none() {
+                        let keeps = tool.symmetry_keeps_shapes;
+                        orbits[j] = Some(if keeps { crate::symmetry::SetOrbit::new(self, own, perm.slots())? } else { None });
+                    }
+                    if let Some(Some(orbit)) = &mut orbits[j] {
+                        let current = match &min_vals {
+                            Some(m) => &m[j],
+                            None => own,
+                        };
+                        let crate::value::Value::SetEnum(other) = current else { unreachable!("a set permutes to a set") };
+                        cmp = orbit.compare(perm, crate::value::order::normalized(self, other)?);
+                        if cfg!(debug_assertions) {
+                            let mut permuted = own.permute(self, perm)?.unwrap_or_else(|| own.clone());
+                            crate::value::order::normalize_unshared(self, &mut permuted)?;
+                            assert_eq!(cmp, permuted.tlc_compare(self, current)?, "SetOrbit disagrees with compareTo");
+                        }
+                        if cmp == std::cmp::Ordering::Greater {
+                            abandoned = true;
+                            break;
+                        }
+                        // The permuted set is built only now that it may be kept.
+                        let mut permuted = own.permute(self, perm)?.unwrap_or_else(|| own.clone());
+                        crate::value::order::normalize_unshared(self, &mut permuted)?;
+                        vals.push(permuted);
+                        continue;
+                    }
+                }
+                let permuted = own.permute(self, perm)?.unwrap_or_else(|| own.clone());
                 vals.push(permuted);
                 if cmp == std::cmp::Ordering::Equal {
                     let current = match &min_vals {
