@@ -7,6 +7,7 @@
 //! - `err`: first writer wins (`setErrState`), everyone else observes.
 //! - `live`: behaviour graph, appended under its own lock (`synchronized(oos)` in TLC).
 
+mod threads;
 mod worker;
 
 use crate::fpset::FpSet;
@@ -469,26 +470,12 @@ impl<'a> ModelChecker<'a> {
     /// `runTLC`: start workers on large-stack scoped threads, then the main-thread loop
     /// (first progress after 3 s, then every 60 s; periodic liveness when the graph grew
     /// > 10% and liveness used < 20% of runtime, unless `-lncheck final|seqfinal|off`).
-    ///
-    /// A worker's panic is a bug in tlars and goes on to the caller with its own message.
     fn run_tlc(&self) {
-        std::thread::scope(|scope| {
-            // The scope joins the workers even when this thread panics, so they have to stop.
-            let _done = self.queue.finish_on_drop();
-            let mut workers = Vec::new();
-            for id in 0..self.workers {
-                let worker = std::thread::Builder::new()
-                    .name(format!("TLCWorkerThread-{id:03}"))
-                    .stack_size(self.worker_stack_bytes)
-                    .spawn_scoped(scope, move || worker::Worker::new(id as u16, self).run())
-                    .expect("spawn TLC worker");
-                workers.push(worker);
-            }
-            self.periodic_loop();
-            for worker in workers {
-                worker.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
-            }
+        let workers = (0..self.workers).map(|id| {
+            let builder = std::thread::Builder::new().name(format!("TLCWorkerThread-{id:03}")).stack_size(self.worker_stack_bytes);
+            (builder, move || worker::Worker::new(id as u16, self).run())
         });
+        threads::run(&self.queue, workers, || self.periodic_loop());
     }
 
     /// `AbstractChecker.runTLC`'s main-thread loop (`:446-478`): the first progress report
