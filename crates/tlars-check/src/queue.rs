@@ -26,6 +26,16 @@ pub(crate) struct StateQueue {
     idle: Condvar,
 }
 
+/// Calls [`StateQueue::finish_all`] when dropped, so a thread that returns or panics ends
+/// the search for the threads that wait on the queue.
+pub(crate) struct FinishOnDrop<'a>(&'a StateQueue);
+
+impl Drop for FinishOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.finish_all();
+    }
+}
+
 struct QueueInner {
     fifo: VecDeque<Queued>,
     workers: usize,
@@ -103,6 +113,9 @@ impl StateQueue {
         inner.finished = true;
         self.avail.notify_all();
         self.idle.notify_all();
+    }
+    pub(crate) fn finish_on_drop(&self) -> FinishOnDrop<'_> {
+        FinishOnDrop(self)
     }
     pub(crate) fn len(&self) -> u64 {
         self.inner.lock().expect("queue").fifo.len() as u64
