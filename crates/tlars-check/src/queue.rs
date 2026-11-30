@@ -3,7 +3,7 @@
 
 use crate::trace::TracePtr;
 use std::collections::VecDeque;
-use std::sync::{Condvar, Mutex};
+use std::sync::{Condvar, Mutex, PoisonError};
 use tlars_java::time::{Deadline, Remaining};
 use tlars_tool::{Fp, State};
 
@@ -24,16 +24,6 @@ pub(crate) struct StateQueue {
     /// The main thread waits here for the search to end or the workers to park. Kept apart
     /// from `avail` so that enqueueing a state does not wake it.
     idle: Condvar,
-}
-
-/// Calls [`StateQueue::finish_all`] when dropped, so a thread that returns or panics ends
-/// the search for the threads that wait on the queue.
-pub(crate) struct FinishOnDrop<'a>(&'a StateQueue);
-
-impl Drop for FinishOnDrop<'_> {
-    fn drop(&mut self) {
-        self.0.finish_all();
-    }
 }
 
 struct QueueInner {
@@ -108,14 +98,13 @@ impl StateQueue {
         inner.suspend_requested = false;
         self.avail.notify_all();
     }
+    /// Also works on a poisoned lock: the threads that wait have to wake up when a thread
+    /// that held it panicked.
     pub(crate) fn finish_all(&self) {
-        let mut inner = self.inner.lock().expect("queue");
+        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         inner.finished = true;
         self.avail.notify_all();
         self.idle.notify_all();
-    }
-    pub(crate) fn finish_on_drop(&self) -> FinishOnDrop<'_> {
-        FinishOnDrop(self)
     }
     pub(crate) fn len(&self) -> u64 {
         self.inner.lock().expect("queue").fifo.len() as u64
@@ -147,6 +136,7 @@ impl StateQueue {
 mod tests {
     use super::StateQueue;
     use crate::Clock;
+    use std::sync::PoisonError;
     use std::time::Duration;
 
     /// A hermetic run's output must not depend on how long it took, so under a fixed clock
@@ -165,5 +155,18 @@ mod tests {
     fn a_system_clock_wait_gives_up_at_its_deadline() {
         let queue = StateQueue::new(1);
         assert!(!queue.wait_finished(&Clock::System.deadline(Duration::ZERO)));
+    }
+
+    #[test]
+    fn a_poisoned_queue_can_still_be_finished() {
+        let queue = StateQueue::new(1);
+        let poison = || {
+            let _held = queue.inner.lock().expect("queue");
+            panic!("poisons the queue");
+        };
+        std::thread::scope(|scope| scope.spawn(poison).join()).expect_err("the thread panics");
+        queue.finish_all();
+        assert!(queue.inner.is_poisoned());
+        assert!(queue.inner.lock().unwrap_or_else(PoisonError::into_inner).finished);
     }
 }
