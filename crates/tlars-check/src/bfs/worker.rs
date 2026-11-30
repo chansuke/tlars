@@ -44,11 +44,10 @@ impl<'a> Worker<'a> {
         }
     }
 
-    /// `Worker.run`. However it ends, the search ends with it (`setDone` + `notify` +
-    /// `finishAll`, which `Worker.run` also does for an unexpected `Throwable`).
+    /// `Worker.run`. [`super::threads::run`] does what follows however it ends (`setDone` +
+    /// `notify` + `finishAll`, also for an unexpected `Throwable`).
     pub(super) fn run(&mut self) {
         let mc = self.mc;
-        let _done = mc.queue.finish_on_drop();
         while let Some(cur) = mc.queue.dequeue() {
             let _ = self.expand(&cur);
         }
