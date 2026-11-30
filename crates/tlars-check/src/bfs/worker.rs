@@ -44,13 +44,14 @@ impl<'a> Worker<'a> {
         }
     }
 
-    /// `Worker.run`.
+    /// `Worker.run`. However it ends, the search ends with it (`setDone` + `notify` +
+    /// `finishAll`, which `Worker.run` also does for an unexpected `Throwable`).
     pub(super) fn run(&mut self) {
         let mc = self.mc;
+        let _done = mc.queue.finish_on_drop();
         while let Some(cur) = mc.queue.dequeue() {
             let _ = self.expand(&cur);
         }
-        mc.worker_done(self.id);
     }
 
     /// One iteration of `Worker.run`: expand `cur`, check for a deadlock, and record the

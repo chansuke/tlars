@@ -469,16 +469,25 @@ impl<'a> ModelChecker<'a> {
     /// `runTLC`: start workers on large-stack scoped threads, then the main-thread loop
     /// (first progress after 3 s, then every 60 s; periodic liveness when the graph grew
     /// > 10% and liveness used < 20% of runtime, unless `-lncheck final|seqfinal|off`).
+    ///
+    /// A worker's panic is a bug in tlars and goes on to the caller with its own message.
     fn run_tlc(&self) {
         std::thread::scope(|scope| {
+            // The scope joins the workers even when this thread panics, so they have to stop.
+            let _done = self.queue.finish_on_drop();
+            let mut workers = Vec::new();
             for id in 0..self.workers {
-                std::thread::Builder::new()
+                let worker = std::thread::Builder::new()
                     .name(format!("TLCWorkerThread-{id:03}"))
                     .stack_size(self.worker_stack_bytes)
                     .spawn_scoped(scope, move || worker::Worker::new(id as u16, self).run())
                     .expect("spawn TLC worker");
+                workers.push(worker);
             }
             self.periodic_loop();
+            for worker in workers {
+                worker.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+            }
         });
     }
 
@@ -677,11 +686,6 @@ impl<'a> ModelChecker<'a> {
         }
         self.post_condition_trace(&mut ev, cur, Some(Succ::Partial(s1)), false, first);
         Halt::Stop
-    }
-
-    /// Worker `id` is out of work for good (`setDone` + notify).
-    fn worker_done(&self, _id: u16) {
-        self.queue.finish_all();
     }
 
     // ---- reporting ----
