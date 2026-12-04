@@ -3,7 +3,7 @@
 
 use crate::trace::TracePtr;
 use std::collections::VecDeque;
-use std::sync::{Condvar, Mutex, PoisonError};
+use tlars_java::sync::{Condvar, Mutex};
 use tlars_java::time::{Deadline, Remaining};
 use tlars_tool::{Fp, State};
 
@@ -41,7 +41,7 @@ impl StateQueue {
         StateQueue { inner: Mutex::new(inner), avail: Condvar::new(), idle: Condvar::new() }
     }
     pub(crate) fn enqueue(&self, s: Queued) {
-        let mut inner = self.inner.lock().expect("queue");
+        let mut inner = self.inner.lock();
         inner.fifo.push_back(s);
         // A notify is a syscall even with nobody waiting, and a worker only waits after
         // counting itself in `waiting` under this lock.
@@ -52,7 +52,7 @@ impl StateQueue {
     /// `sDequeue`: blocks; `None` once the queue is empty and every worker waits
     /// (`StateQueue.isAvail`), or after `finish_all`.
     pub(crate) fn dequeue(&self) -> Option<Queued> {
-        let mut inner = self.inner.lock().expect("queue");
+        let mut inner = self.inner.lock();
         loop {
             if inner.finished {
                 return None;
@@ -74,40 +74,40 @@ impl StateQueue {
             if inner.suspend_requested {
                 self.idle.notify_all();
             }
-            inner = self.avail.wait(inner).expect("queue");
+            inner = self.avail.wait(inner);
             inner.waiting -= 1;
         }
     }
     /// `suspendAll`: park workers for periodic work (liveness, checkpoint, FPSet growth).
     #[expect(dead_code, reason = "M4/M6: liveness and checkpoints park the workers")]
     pub(crate) fn suspend_all(&self) -> bool {
-        let mut inner = self.inner.lock().expect("queue");
+        let mut inner = self.inner.lock();
         if inner.finished {
             return false;
         }
         inner.suspend_requested = true;
         self.avail.notify_all();
         while inner.waiting < inner.workers && !inner.finished {
-            inner = self.idle.wait(inner).expect("queue");
+            inner = self.idle.wait(inner);
         }
         !inner.finished
     }
     #[expect(dead_code, reason = "M4/M6: liveness and checkpoints park the workers")]
     pub(crate) fn resume_all(&self) {
-        let mut inner = self.inner.lock().expect("queue");
+        let mut inner = self.inner.lock();
         inner.suspend_requested = false;
         self.avail.notify_all();
     }
     /// Also works on a poisoned lock: the threads that wait have to wake up when a thread
     /// that held it panicked.
     pub(crate) fn finish_all(&self) {
-        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut inner = self.inner.lock_even_if_poisoned();
         inner.finished = true;
         self.avail.notify_all();
         self.idle.notify_all();
     }
     pub(crate) fn len(&self) -> u64 {
-        self.inner.lock().expect("queue").fifo.len() as u64
+        self.inner.lock().fifo.len() as u64
     }
     pub(crate) fn is_empty(&self) -> bool {
         self.len() == 0
@@ -115,20 +115,20 @@ impl StateQueue {
     /// `AbstractChecker.done`, which the main thread waits on (`this.wait(ms)`). `true` once
     /// the search is over; `false` when the wait timed out first.
     pub(crate) fn wait_finished(&self, deadline: &Deadline) -> bool {
-        let mut inner = self.inner.lock().expect("queue");
+        let mut inner = self.inner.lock();
         // A wakeup can be spurious or for parked workers, so the wait is resumed until the
         // search is over or the deadline passes.
         while !inner.finished {
             inner = match deadline.remaining() {
                 Remaining::Passed => return false,
-                Remaining::Unbounded => self.idle.wait(inner).expect("queue"),
-                Remaining::For(left) => self.idle.wait_timeout(inner, left).expect("queue").0,
+                Remaining::Unbounded => self.idle.wait(inner),
+                Remaining::For(left) => self.idle.wait_timeout(inner, left).0,
             };
         }
         true
     }
     pub(crate) fn is_finished(&self) -> bool {
-        self.inner.lock().expect("queue").finished
+        self.inner.lock().finished
     }
 }
 
@@ -136,7 +136,6 @@ impl StateQueue {
 mod tests {
     use super::StateQueue;
     use crate::Clock;
-    use std::sync::PoisonError;
     use std::time::Duration;
 
     /// A hermetic run's output must not depend on how long it took, so under a fixed clock
@@ -161,12 +160,12 @@ mod tests {
     fn a_poisoned_queue_can_still_be_finished() {
         let queue = StateQueue::new(1);
         let poison = || {
-            let _held = queue.inner.lock().expect("queue");
+            let _held = queue.inner.lock();
             panic!("poisons the queue");
         };
         std::thread::scope(|scope| scope.spawn(poison).join()).expect_err("the thread panics");
         queue.finish_all();
         assert!(queue.inner.is_poisoned());
-        assert!(queue.inner.lock().unwrap_or_else(PoisonError::into_inner).finished);
+        assert!(queue.inner.lock_even_if_poisoned().finished);
     }
 }

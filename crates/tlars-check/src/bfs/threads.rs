@@ -3,16 +3,15 @@
 use crate::queue::StateQueue;
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
-use std::sync::Mutex;
 use std::thread::Builder;
+use tlars_java::sync::{Mutex, PoisonedLock};
 
 type Payload = Box<dyn Any + Send>;
 
 /// Starts `workers`, runs `main` on this thread, and returns once every worker is done.
 /// A panic on any of these threads is a bug in tlars. It ends the search, so that no thread
 /// waits for one that is gone, and goes on to the caller with its own message. If several
-/// threads panic, the caller gets the first panic that is not about a lock another one
-/// poisoned.
+/// threads panic, the caller gets the first panic that is not a [`PoisonedLock`].
 pub(super) fn run<W: FnOnce() + Send>(queue: &StateQueue, workers: impl IntoIterator<Item = (Builder, W)>, main: impl FnOnce()) {
     let panics = Mutex::new(Vec::new());
     std::thread::scope(|scope| {
@@ -24,10 +23,13 @@ pub(super) fn run<W: FnOnce() + Send>(queue: &StateQueue, workers: impl IntoIter
             main();
         });
     });
-    let mut panics = panics.into_inner().expect("panics");
-    if !panics.is_empty() {
-        let cause = panics.iter().position(|p| !is_poisoned_lock(p)).unwrap_or(0);
+    let mut panics = panics.into_inner();
+    if let Some(cause) = panics.iter().position(|p| !p.is::<PoisonedLock>()) {
         resume_unwind(panics.swap_remove(cause));
+    }
+    // Only a thread outside the search can have poisoned the lock, so this one says which.
+    if let Some(poisoned) = panics.first().and_then(|p| p.downcast_ref::<PoisonedLock>()) {
+        panic!("{poisoned}");
     }
 }
 
@@ -37,16 +39,9 @@ fn end_search_after(queue: &StateQueue, panics: &Mutex<Vec<Payload>>, body: impl
     // `run` panics again once the threads are done, so its caller never sees what `body`
     // left half-changed.
     if let Err(payload) = catch_unwind(AssertUnwindSafe(body)) {
-        panics.lock().expect("panics").push(payload);
+        panics.lock().push(payload);
     }
     queue.finish_all();
-}
-
-/// Whether the panic is `lock().expect(..)` on a lock that a panicking thread held. That
-/// thread poisons the lock before its own panic can be caught, so the order in which the
-/// two are recorded does not tell which one is the cause.
-fn is_poisoned_lock(payload: &Payload) -> bool {
-    payload.downcast_ref::<String>().is_some_and(|message| message.ends_with(": PoisonError { .. }"))
 }
 
 #[cfg(test)]
@@ -54,9 +49,10 @@ mod tests {
     use super::run;
     use crate::queue::StateQueue;
     use std::panic::{AssertUnwindSafe, catch_unwind};
-    use std::sync::{Mutex, mpsc};
+    use std::sync::mpsc;
     use std::thread::Builder;
     use std::time::Duration;
+    use tlars_java::sync::Mutex;
     use tlars_java::time::Deadline;
 
     type Job<'a> = Box<dyn FnOnce() + Send + 'a>;
@@ -135,18 +131,22 @@ mod tests {
     /// Runs `cause` with a lock held on a worker. The second panic, on the poisoned lock, is
     /// over before the first one is.
     fn poisoning_search(second_on_main: bool) {
+        poisoning_search_with(second_on_main, "cause");
+    }
+
+    fn poisoning_search_with(second_on_main: bool, message: &'static str) {
         let queue = StateQueue::new(2);
         let lock = Mutex::new(());
         let (tx, rx) = mpsc::channel();
         let cause = || {
             let _unwinding = Unwinding { poisoned: tx, queue: &queue };
-            let _held = lock.lock().expect("shared");
-            panic!("cause");
+            let _held = lock.lock();
+            panic!("{message}");
         };
         let (rx, lock) = (Mutex::new(rx), &lock);
         let effect = || {
-            rx.lock().expect("receiver").recv().expect("the lock is poisoned");
-            let _held = lock.lock().expect("shared");
+            rx.lock().recv().expect("the lock is poisoned");
+            let _held = lock.lock();
         };
         if second_on_main {
             run(&queue, [(Builder::new(), cause)], effect);
@@ -164,5 +164,29 @@ mod tests {
     #[test]
     fn a_poisoned_lock_on_the_main_thread_does_not_hide_its_cause() {
         assert_eq!(panic_message(|| poisoning_search(true)), "cause");
+    }
+
+    /// The cause is told from a panic on a poisoned lock by its type, not by its text.
+    #[test]
+    fn a_cause_that_reads_like_a_poisoned_lock_is_still_the_cause() {
+        const CAUSE: &str = "cause: PoisonError { .. }";
+        assert_eq!(panic_message(|| poisoning_search_with(false, CAUSE)), CAUSE);
+    }
+
+    #[test]
+    fn a_lock_poisoned_outside_the_search_is_named() {
+        let lock = Mutex::new(());
+        assert!(
+            catch_unwind(AssertUnwindSafe(|| {
+                let _held = lock.lock();
+                panic!("before the search");
+            }))
+            .is_err()
+        );
+        let message = panic_message(move || {
+            let queue = StateQueue::new(1);
+            run(&queue, [(Builder::new(), || drop(lock.lock()))], || assert!(queue.wait_finished(&Deadline::Never)));
+        });
+        assert_eq!(message, "a lock on () was poisoned by a panic on another thread");
     }
 }

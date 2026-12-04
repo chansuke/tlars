@@ -4,7 +4,8 @@ use crate::cli::Options;
 use crate::{Env, Invocation, property_is_true};
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use tlars_java::sync::Mutex;
 use tlars_msg::{Ec, ExitStatus, Reporter, ReporterConfig};
 use tlars_sany::Interner;
 

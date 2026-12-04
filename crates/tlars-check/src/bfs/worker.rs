@@ -109,7 +109,7 @@ impl<'a> Worker<'a> {
                 // `outDegree.addSample(unseenSuccessorStates)`, with 32 buckets and the last
                 // one holding the overflow.
                 let bucket = (self.sink.unseen as usize).min(31);
-                mc.stats[slot].out_degree.lock().expect("out degree")[bucket] += 1;
+                mc.stats[slot].out_degree.lock()[bucket] += 1;
             }
             self.sink.unseen = 0;
         }

@@ -53,9 +53,9 @@ pub use linux::last_error_string;
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod linux {
     use super::Locale;
+    use crate::sync::Mutex;
     use std::collections::BTreeMap;
     use std::ffi::{CStr, CString, c_char, c_int, c_void};
-    use std::sync::Mutex;
 
     /// `LC_CTYPE_MASK` and `LC_MESSAGES_MASK` (`bits/locale.h`: `__LC_CTYPE` 0,
     /// `__LC_MESSAGES` 5). Without `LC_CTYPE`, glibc transcodes the catalog's UTF-8 to the
@@ -77,7 +77,7 @@ mod linux {
     /// environments in this process. Held as `usize` because `strerror_l` only reads it.
     fn handle(locale: &Locale) -> *mut c_void {
         static HANDLES: Mutex<BTreeMap<Locale, usize>> = Mutex::new(BTreeMap::new());
-        let mut handles = HANDLES.lock().unwrap_or_else(|p| p.into_inner());
+        let mut handles = HANDLES.lock_even_if_poisoned();
         let handle = *handles.entry(locale.clone()).or_insert_with(|| build(locale));
         // A locale the host does not have leaves the process locale, so the message is the
         // C one rather than nothing.

@@ -80,7 +80,7 @@ fn tlc_eval_impl(
 /// (`Tool.java:1771-1773`), so the caller's control is deliberately dropped: the value may
 /// not depend on it.
 fn tlc_eval_const(ev: &mut Ev<'_>, arg: ExprId) -> EvalResult<Value> {
-    if let Some(cached) = ev.tool().tlc_eval_values.lock().expect("TLCEval tool objects").get(&arg) {
+    if let Some(cached) = ev.tool().tlc_eval_values.lock().get(&arg) {
         return Ok(cached.clone());
     }
     let value = ev.eval(arg, &Ctx::EMPTY, StateRef::Empty, StateRef::Empty, EvalControl::CLEAR)?;
@@ -88,6 +88,6 @@ fn tlc_eval_const(ev: &mut Ev<'_>, arg: ExprId) -> EvalResult<Value> {
     // Every worker shares the stored value, and `convert` may have handed back one that is
     // not normalised.
     value.deep_normalize(ev)?;
-    ev.tool().tlc_eval_values.lock().expect("TLCEval tool objects").insert(arg, value.clone());
+    ev.tool().tlc_eval_values.lock().insert(arg, value.clone());
     Ok(value)
 }

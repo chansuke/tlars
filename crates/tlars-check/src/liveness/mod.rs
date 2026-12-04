@@ -12,8 +12,8 @@ pub(crate) use set_of_states::SetOfStates;
 
 use crate::queue::Queued;
 use graph::{DiskGraph, Graph, TableauDiskGraph};
-use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
+use tlars_java::sync::Mutex;
 use tlars_msg::Ec;
 use tlars_tool::{Ev, EvalError, EvalResult, Fp, LiveSpec, PartialState, Solution, State, StateInfo, StateRef};
 
@@ -78,14 +78,14 @@ impl LiveCheck {
         for (sol, checker) in self.spec.solutions.iter().zip(self.checkers.iter()) {
             match &sol.tableau {
                 None => {
-                    let mut c = checker.lock().expect("liveness checker");
+                    let mut c = checker.lock();
                     let Graph::Plain(g) = &mut c.graph else { unreachable!("a solution without a tableau") };
                     g.add_init_node(fp.raw(), -1);
                 }
                 Some(tableau) => {
                     for i in 0..tableau.init_count() as u32 {
                         if ev.tableau_consistent(tableau.node(i), state)? {
-                            let mut c = checker.lock().expect("liveness checker");
+                            let mut c = checker.lock();
                             let Graph::Tableau(g) = &mut c.graph else { unreachable!("a solution with a tableau") };
                             g.add_init_node(fp.raw(), i as i32);
                             g.record_node(fp.raw(), i as i32);
@@ -115,7 +115,7 @@ impl LiveCheck {
             let slen = state_bits.len();
             match &sol.tableau {
                 None => {
-                    let mut c = checker.lock().expect("liveness checker");
+                    let mut c = checker.lock();
                     let Graph::Plain(g) = &mut c.graph else { unreachable!("a solution without a tableau") };
                     let mut node0 = g.get_node(fp0);
                     let s = node0.succ_size();
@@ -142,7 +142,7 @@ impl LiveCheck {
                             }
                         }
                     }
-                    let mut c = checker.lock().expect("liveness checker");
+                    let mut c = checker.lock();
                     let Checker { graph, error_node } = &mut *c;
                     let Graph::Tableau(g) = graph else { unreachable!("a solution with a tableau") };
                     let tidxs = g.set_done(fp0);
@@ -183,7 +183,7 @@ impl LiveCheck {
                         continue;
                     }
                     print_error_trace(ev, &prefix)?;
-                    checker.lock().expect("liveness checker").error_node = None;
+                    checker.lock().error_node = None;
                     return Ok(Added::Violated);
                 }
             }
@@ -199,7 +199,7 @@ impl LiveCheck {
             return CheckOutcome::Done(Ec::NO_ERROR);
         }
         let out = ev.out();
-        let sum: usize = self.checkers.iter().map(|c| c.lock().expect("liveness checker").graph.size()).sum();
+        let sum: usize = self.checkers.iter().map(|c| c.lock().graph.size()).sum();
         let branches = if self.checkers.len() == 1 { String::new() } else { format!("{} branches of ", self.checkers.len()) };
         out.message(Ec::TLC_CHECKING_TEMPORAL_PROPS, &["complete", &sum.to_string(), &branches]);
         let started = clock.now_millis();
@@ -207,7 +207,7 @@ impl LiveCheck {
         // `-workers 1` does.
         let mut violated = false;
         'checkers: for (sol, checker) in self.spec.solutions.iter().zip(self.checkers.iter()) {
-            let mut c = checker.lock().expect("liveness checker");
+            let mut c = checker.lock();
             for pem in sol.pems.iter() {
                 match worker::check_sccs(&mut c.graph, sol, pem) {
                     Ok(None) => {}

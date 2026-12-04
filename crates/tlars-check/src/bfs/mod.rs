@@ -14,9 +14,9 @@ use crate::fpset::FpSet;
 use crate::liveness::LiveCheck;
 use crate::queue::{Queued, StateQueue};
 use crate::trace::TraceStores;
-use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering::Relaxed;
+use tlars_java::sync::Mutex;
 use tlars_msg::{Ec, Report};
 use tlars_tool::{
     ActionId, CheckId, Ev, EvalError, Flow, Halt, ImpliedAction, Invariant, PartialState, State, StateInfo, StateRef, Tool, WorkerLocals,
@@ -60,7 +60,7 @@ pub(crate) struct ErrSlot {
 impl ErrSlot {
     /// `true` if this call recorded the first error.
     pub(crate) fn set(&self, state: ErrState, ec: Ec, keep_call_stack: bool) -> bool {
-        let mut slot = self.first.lock().expect("error slot");
+        let mut slot = self.first.lock();
         if slot.is_some() {
             return false;
         }
@@ -72,7 +72,7 @@ impl ErrSlot {
     /// exception raised after `doInit`: the state a violation of the initial predicate
     /// names, and nothing for an error that names no single state.
     pub(crate) fn error_state(&self) -> Option<State> {
-        let slot = self.first.lock().expect("error slot");
+        let slot = self.first.lock();
         match &slot.as_ref()?.state {
             ErrState::InvariantInitial { state, .. } => Some(state.clone()),
             ErrState::Invariant { state, .. } | ErrState::ImpliedAction { state, .. } => Some(state.clone()),
@@ -328,7 +328,7 @@ impl<'a> ModelChecker<'a> {
             self.print_summary(false);
             return result;
         }
-        let errored = self.err.first.lock().expect("error slot").is_some();
+        let errored = self.err.first.lock().is_some();
         if !errored && let Some(live) = &self.live {
             // The progress line before the final liveness check (`ModelChecker.java:270-278`).
             self.out.message(
@@ -733,7 +733,7 @@ impl<'a> ModelChecker<'a> {
         if success {
             let mut buckets = [0u64; 32];
             for s in self.stats.iter() {
-                for (i, n) in s.out_degree.lock().expect("out degree").iter().enumerate() {
+                for (i, n) in s.out_degree.lock().iter().enumerate() {
                     buckets[i] += n;
                 }
             }
@@ -748,12 +748,12 @@ impl<'a> ModelChecker<'a> {
 
     /// `AbstractChecker.errorCode`, as `setErrState` recorded it.
     fn error_code(&self) -> Ec {
-        self.err.first.lock().expect("error slot").as_ref().map_or(Ec::NO_ERROR, |r| r.ec)
+        self.err.first.lock().as_ref().map_or(Ec::NO_ERROR, |r| r.ec)
     }
 
     /// The step to re-run under a `CallStackTool`, and whether TLC asks for that re-run.
     fn call_stack_replay(&self) -> Option<Queued> {
-        let slot = self.err.first.lock().expect("error slot");
+        let slot = self.err.first.lock();
         let recorded = slot.as_ref()?;
         if !recorded.keep_call_stack {
             return None;

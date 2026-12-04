@@ -467,7 +467,7 @@ impl<'t> Ev<'t> {
     /// a fingerprint stack trace through the expressions of `_Possible` and of the module it
     /// generated, which the shortcut has no nodes for. The run stops instead of guessing it.
     pub(crate) fn possible_counts(&mut self) -> EvalResult<Vec<(Atom, i32)>> {
-        let stored = self.tool.registers.lock().expect("registers").get_named(self.possible_register());
+        let stored = self.tool.registers.lock().get_named(self.possible_register());
         match stored {
             None => Ok(Vec::new()),
             Some(Value::Tuple(t)) if t.elems.is_empty() => Ok(Vec::new()),
@@ -504,7 +504,7 @@ impl<'t> Ev<'t> {
     fn put_possible_counts(&mut self, counts: Vec<(Atom, i32)>) {
         let value = possible_record(counts);
         let key = self.possible_register();
-        self.tool.registers.lock().expect("registers").set_named(key, value);
+        self.tool.registers.lock().set_named(key, value);
     }
 
     /// `_Possible.KEY`, the one named register `_Track` and `_Counts` share.

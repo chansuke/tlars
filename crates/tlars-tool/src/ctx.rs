@@ -7,7 +7,8 @@ use crate::error::EvalResult;
 use crate::eval::{Ev, EvalControl};
 use crate::state::StateRef;
 use crate::value::Value;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use tlars_java::sync::Mutex;
 use tlars_sany::graph::{ExprId, OpDefId, ParamId, SymbolRef};
 
 #[derive(Clone, Default)]
@@ -147,7 +148,7 @@ impl Thunk {
     /// `getCachedValue` (`LazyValue.java:162-174`): hit only if s0 ⊆ cached s0, s1 ⊆ cached s1
     /// and the controls are semantically equivalent.
     pub(crate) fn cached(&self, ev: &mut Ev<'_>, s0: StateRef<'_>, s1: StateRef<'_>, control: EvalControl) -> Option<Value> {
-        let cache = self.cache.lock().expect("thunk cache").clone()?;
+        let cache = self.cache.lock().clone()?;
         if !control.semantically_equivalent(cache.control) {
             return None;
         }
@@ -162,7 +163,7 @@ impl Thunk {
         if self.cachable {
             let (s0_copy, s1_copy) = { (s0.snapshot(ev.tool().vars()), s1.snapshot(ev.tool().vars())) };
             let entry = ThunkCache { value: value.clone(), s0: s0_copy, s1: s1_copy, control };
-            *self.cache.lock().expect("thunk cache") = Some(Arc::new(entry));
+            *self.cache.lock() = Some(Arc::new(entry));
         }
         Ok(value)
     }

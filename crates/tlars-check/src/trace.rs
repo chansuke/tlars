@@ -1,7 +1,7 @@
 //! Per-worker trace stores (`Worker` trace files + `ConcurrentTLCTrace`). Each worker
 //! appends only to its own store (per-actor state); readers merge at reconstruction time.
 
-use std::sync::Mutex;
+use tlars_java::sync::Mutex;
 use tlars_tool::{Ev, EvalResult, Fp, StateInfo, TraceStep};
 
 /// TLC's `(workerId, uid)` pair.
@@ -48,7 +48,7 @@ impl TraceStores {
     /// Initial states are written by the main thread into store 0.
     pub(crate) fn append(&self, worker: u16, pred: Option<TracePtr>, fp: Fp) -> TracePtr {
         let store = &self.per_worker[worker as usize];
-        let mut records = store.records.lock().expect("trace store");
+        let mut records = store.records.lock();
         records.push(TraceRecord { pred, fp });
         TracePtr { worker, index: (records.len() - 1) as u32 }
     }
@@ -77,7 +77,7 @@ impl TraceStores {
         self.fingerprints_to(TracePtr::from_uid(uid))
     }
     fn record(&self, ptr: TracePtr) -> TraceRecord {
-        self.per_worker[ptr.worker as usize].records.lock().expect("trace store")[ptr.index as usize]
+        self.per_worker[ptr.worker as usize].records.lock()[ptr.index as usize]
     }
     /// `ConcurrentTLCTrace.getLevel`: max over workers, minimum 1.
     pub(crate) fn level(&self) -> u32 {
