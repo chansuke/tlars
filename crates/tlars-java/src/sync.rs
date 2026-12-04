@@ -1,6 +1,7 @@
 //! Locks for state that threads share. A thread that panics while it holds one poisons it.
 //! A thread that then takes it stops with a [`PoisonedLock`] payload instead of a panic of
 //! its own, so the code that collects the panics of a run can tell the cause by its type.
+#![expect(clippy::disallowed_methods, reason = "the one place that wraps the std locks")]
 
 use std::fmt;
 use std::panic::resume_unwind;
