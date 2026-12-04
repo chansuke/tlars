@@ -3,6 +3,8 @@
 //! Membership rule: an algorithm belongs here iff it reproduces a JDK or TLC utility class
 //! bit for bit and takes and returns only integers, bytes, strings or caller-supplied
 //! payloads, never a TLA+ value. This crate knows nothing about TLA+.
+//! `sync` is the one exception: it holds the locks that the threads of a run share, here
+//! because every crate depends on this one.
 //!
 //! | Java                          | Used by TLC for                                    |
 //! |-------------------------------|----------------------------------------------------|
@@ -33,6 +35,7 @@ mod number;
 mod parse;
 mod pprint;
 mod random;
+pub mod sync;
 pub mod time;
 mod zip;
 
