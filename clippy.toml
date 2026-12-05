@@ -29,4 +29,10 @@ disallowed-methods = [
     { path = "std::env::temp_dir", reason = "take it from Env::temp_dir (tlars_sany::Host::temp_dir inside SANY)" },
     { path = "std::process::id", reason = "take it from Env::pid (tlars_sany::Host::pid inside SANY)" },
     { path = "std::thread::sleep", reason = "wait on a Condvar with a deadline from Clock::deadline; a sleep makes the result depend on timing" },
+    # A thread that panics while it holds a lock poisons it. `tlars_java::sync` stops the next
+    # thread that takes it with a `PoisonedLock` payload, so a run can pass on the panic that
+    # caused it (`check::bfs::threads`) instead of one that only followed from it.
+    { path = "std::sync::Mutex::new", reason = "use tlars_java::sync::Mutex, so a poisoned lock stops a thread with PoisonedLock" },
+    { path = "std::sync::RwLock::new", reason = "use tlars_java::sync::RwLock, so a poisoned lock stops a thread with PoisonedLock" },
+    { path = "std::sync::Condvar::new", reason = "use tlars_java::sync::Condvar, so a poisoned lock stops a thread with PoisonedLock" },
 ]

@@ -2,15 +2,16 @@
 //! exit status and the same stdout, except the version string on the welcome line.
 
 use std::io::Write;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use tlars_check::{Env, Invocation, run};
+use tlars_java::sync::Mutex;
 
 #[derive(Clone, Default)]
 struct Captured(Arc<Mutex<Vec<u8>>>);
 
 impl Write for Captured {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
+        self.0.lock().extend_from_slice(buf);
         Ok(buf.len())
     }
     fn flush(&mut self) -> std::io::Result<()> {
@@ -47,7 +48,7 @@ fn usage_errors_match_tlc() {
             unimplemented: None,
         };
         let status = run(inv).code();
-        let actual = String::from_utf8(out.0.lock().unwrap().clone()).unwrap();
+        let actual = String::from_utf8(out.0.lock().clone()).unwrap();
         if status != expected_status || normalize_version(&actual) != normalize_version(&expected) {
             failures.push(format!("{args:?}\n  tlars ({status}): {actual:?}\n  tlc   ({expected_status}): {expected:?}"));
         }

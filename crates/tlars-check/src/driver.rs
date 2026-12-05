@@ -130,7 +130,7 @@ fn model_check(session: &Session<'_>) -> Result<Ec, Exit> {
     };
     let globals = globals(session);
     // Handed over once: the `Tool` outlives this scope, and nothing else reads `System.in`.
-    let stdin = session.stdin.lock().expect("stdin").take().unwrap_or_else(|| Box::new(std::io::empty()));
+    let stdin = session.stdin.lock().take().unwrap_or_else(|| Box::new(std::io::empty()));
     let tool = match tlars_tool::build_tool(ToolInput { graph, config, globals, extras: session.options.extras.clone(), stdin, out }) {
         Ok(tool) => tool,
         Err(SpecError::Config { ec, params }) => {
@@ -307,7 +307,7 @@ fn globals(session: &Session<'_>) -> TlcGlobals {
 /// `SimpleSanyOutput(ToolIO.out)` and `ToolIO.err`.
 struct SanyLines<'s, 'a> {
     out: &'s dyn Report,
-    stderr: &'s std::sync::Mutex<Box<dyn std::io::Write + Send + 'a>>,
+    stderr: &'s tlars_java::sync::Mutex<Box<dyn std::io::Write + Send + 'a>>,
     /// `DelayedPrintStream`'s buffer, when 2220 is suppressed.
     held: Option<Vec<String>>,
 }
@@ -325,7 +325,7 @@ impl SanyOut for SanyLines<'_, '_> {
     }
     fn err_line(&mut self, text: &str) {
         use std::io::Write;
-        let _ = writeln!(self.stderr.lock().expect("stderr lock"), "{text}");
+        let _ = writeln!(self.stderr.lock(), "{text}");
     }
 }
 

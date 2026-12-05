@@ -9,7 +9,8 @@
 //! Java static initialisers as explicit [`JavaClass`] events, triggered where TLC first
 //! touches the class. Nothing replays a reconstructed order.
 
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::Arc;
+use tlars_java::sync::{Mutex, RwLock};
 
 /// An interned string. Copy, 4 bytes, compared by intern token.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -83,10 +84,10 @@ impl Interner {
 
     /// `UniqueString.uniqueStringOf`: the first string gets token 1 (`++tokenCnt`).
     pub fn intern(&self, s: &str) -> Atom {
-        if let Some(a) = self.table.read().expect("intern table").index.get(s) {
+        if let Some(a) = self.table.read().index.get(s) {
             return *a;
         }
-        let mut t = self.table.write().expect("intern table");
+        let mut t = self.table.write();
         if let Some(a) = t.index.get(s) {
             return *a;
         }
@@ -101,7 +102,7 @@ impl Interner {
     /// that only decides whether a name is known uses it, so asking the question cannot
     /// shift the order of the strings interned after it.
     pub fn interned(&self, s: &str) -> Option<Atom> {
-        self.table.read().expect("intern table").index.get(s).copied()
+        self.table.read().index.get(s).copied()
     }
 
     /// `UniqueString.uidToUniqueString`: the atom with token `tok`, if handed out.
@@ -111,7 +112,7 @@ impl Interner {
     }
 
     pub fn text(&self, a: Atom) -> Arc<str> {
-        self.table.read().expect("intern table").texts[a.0 as usize - 1].clone()
+        self.table.read().texts[a.0 as usize - 1].clone()
     }
 
     /// `UniqueString.hashCode()` == `String.hashCode()`; feeds `tlars_java::Hashtable`.
@@ -124,7 +125,7 @@ impl Interner {
     /// `uniqueStringOf` hands back the existing `UniqueString`.
     pub fn ensure(&self, class: JavaClass) {
         {
-            let mut done = self.initialised.lock().expect("class initialisers");
+            let mut done = self.initialised.lock();
             if done[class as usize] {
                 return;
             }
@@ -137,7 +138,7 @@ impl Interner {
 
     /// Number of tokens handed out; runtime strings created during search come after this.
     pub fn len(&self) -> usize {
-        self.table.read().expect("intern table").texts.len()
+        self.table.read().texts.len()
     }
 
     pub fn is_empty(&self) -> bool {

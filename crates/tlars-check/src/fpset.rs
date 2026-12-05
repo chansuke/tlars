@@ -2,7 +2,7 @@
 //! returns [`Seen`] so the inverted boolean cannot be misread. Sets store `FpKey`, whose only
 //! constructor applies the 63-bit mask.
 
-use std::sync::Mutex;
+use tlars_java::sync::Mutex;
 use tlars_tool::{Fp, FpKey};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,14 +55,14 @@ impl MemFpSet {
 impl FpSet for MemFpSet {
     fn put(&self, fp: Fp) -> Seen {
         let key = FpKey::from(fp).raw();
-        if self.shard(fp).keys.lock().expect("fpset").insert(key) { Seen::New } else { Seen::Old }
+        if self.shard(fp).keys.lock().insert(key) { Seen::New } else { Seen::Old }
     }
     fn contains(&self, fp: Fp) -> bool {
-        self.shard(fp).keys.lock().expect("fpset").contains(&FpKey::from(fp).raw())
+        self.shard(fp).keys.lock().contains(&FpKey::from(fp).raw())
     }
     /// `MultiFPSet.size()`: the sum over the sets.
     fn size(&self) -> u64 {
-        self.shards.iter().map(|s| s.keys.lock().expect("fpset").len() as u64).sum()
+        self.shards.iter().map(|s| s.keys.lock().len() as u64).sum()
     }
     /// `MultiFPSet.checkFPs()`: the minimum over the sets of `DiskFPSet.checkFPs`, which is
     /// the smallest gap between adjacent fingerprints of one sorted file
@@ -71,7 +71,7 @@ impl FpSet for MemFpSet {
         self.shards
             .iter()
             .filter_map(|s| {
-                let keys = s.keys.lock().expect("fpset");
+                let keys = s.keys.lock();
                 keys.iter().zip(keys.iter().skip(1)).map(|(x, y)| y - x).min()
             })
             .min()

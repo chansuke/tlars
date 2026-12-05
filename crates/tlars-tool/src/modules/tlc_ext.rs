@@ -528,7 +528,7 @@ fn prompt_for_successor(
 /// `scanner.nextLine()` over `System.in`: the bytes up to the next newline, or the
 /// `NoSuchElementException` the scanner raises at end of input.
 fn read_line(ev: &mut Ev<'_>) -> EvalResult<String> {
-    let mut stdin = ev.tool().stdin.lock().expect("stdin");
+    let mut stdin = ev.tool().stdin.lock();
     let mut bytes = Vec::new();
     let mut byte = [0u8; 1];
     loop {
@@ -687,13 +687,13 @@ pub(crate) fn tlc_get_or_default(ev: &mut Ev<'_>, a: &[Value]) -> EvalResult<Val
     let stored = match a[0] {
         // `localValues` is a `ConcurrentHashMap<Integer, IValue>`, so a negative index is
         // simply a key nothing was ever stored under.
-        Value::Int(i) => ev.tool().registers.lock().expect("registers").get_i32(i),
+        Value::Int(i) => ev.tool().registers.lock().get_i32(i),
         Value::Str(name) => {
             let key = ev.tool().graph().interner().text(name).to_string();
             if !key.starts_with(NAMED_REGISTER_PREFIX) {
                 return Ok(default);
             }
-            ev.tool().registers.lock().expect("registers").get_named(name)
+            ev.tool().registers.lock().get_named(name)
         }
         _ => None,
     };

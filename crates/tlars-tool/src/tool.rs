@@ -99,7 +99,7 @@ pub(crate) enum CounterExampleDef {
 /// `TLCExt!TLCCache`'s `HashMap<Value, Value>` per expression node, which TLC keeps as a tool
 /// object on the node (`expr.setToolObject`). Each entry holds the key's `Value.hashCode()`
 /// so that a lookup compares only the keys a `HashMap` would.
-pub(crate) type TlcCaches = std::sync::Mutex<std::collections::BTreeMap<ExprId, Vec<(i32, Value, Value)>>>;
+pub(crate) type TlcCaches = tlars_java::sync::Mutex<std::collections::BTreeMap<ExprId, Vec<(i32, Value, Value)>>>;
 
 /// Temporal part handed to the liveness checker (`Liveness.parseLiveness` input).
 pub struct Temporal {
@@ -169,10 +169,10 @@ pub struct Tool {
     /// What `ModelValue.add` created past the cfg's own, which is `TLCExt!TLCModelValue`.
     /// `mvTable` is one table in TLC, but the cfg's half is frozen before anything can
     /// evaluate, and only that half sizes the SYMMETRY permutations.
-    pub(crate) added_model_values: std::sync::Mutex<Vec<ModelValue>>,
+    pub(crate) added_model_values: tlars_java::sync::Mutex<Vec<ModelValue>>,
     /// `TLCSet`'s registers, which live in TLC's worker threads and so outlast any one
     /// `WorkerLocals` (`effects::Registers`).
-    pub(crate) registers: std::sync::Mutex<crate::effects::Registers>,
+    pub(crate) registers: tlars_java::sync::Mutex<crate::effects::Registers>,
     /// `TLCEval`'s tool objects: `arg.setToolObject(tool.getId(), eval)` for a constant
     /// argument evaluated with an empty context (`TLCEval.tlcEvalConst`). The tool objects
     /// `SpecProcessor` writes are in [`Bindings`], which is frozen with the `Tool`; this is
@@ -181,15 +181,15 @@ pub struct Tool {
     /// is never held across an evaluation: Java's write lock is reentrant, so a nested
     /// `TLCEval` reacquires it, and a plain mutex gets the same per-expression value by
     /// releasing first.
-    pub(crate) tlc_eval_values: std::sync::Mutex<std::collections::BTreeMap<ExprId, crate::value::Value>>,
+    pub(crate) tlc_eval_values: tlars_java::sync::Mutex<std::collections::BTreeMap<ExprId, crate::value::Value>>,
     /// What `TLCSet("-Dkey", v)` wrote, newest last. TLC calls `System.setProperty`, a JVM
     /// global; tlars keeps it per run, so two runs in one process cannot see each other's.
-    pub(crate) set_properties: std::sync::Mutex<Vec<(String, String)>>,
+    pub(crate) set_properties: tlars_java::sync::Mutex<Vec<(String, String)>>,
     /// `TLCGlobals.mainChecker` as `TLCGet`/`TLCSet` use it, set once by the checker. Unset
     /// until then, which is TLC's `null`.
     /// `System.in`: `TLCSet("pause", TRUE)` reads one byte from it under the lock TLC takes
     /// on the state queue, so one paused worker at a time prompts and waits.
-    pub(crate) stdin: std::sync::Mutex<Box<dyn std::io::Read + Send>>,
+    pub(crate) stdin: tlars_java::sync::Mutex<Box<dyn std::io::Read + Send>>,
     pub(crate) main_checker: std::sync::OnceLock<Arc<dyn crate::effects::MainChecker>>,
 }
 
@@ -215,7 +215,7 @@ impl Tool {
     }
     /// `System.getProperty(name)`: what `TLCSet` wrote last, else the CLI's `-D` option.
     pub(crate) fn property(&self, name: &str) -> Option<String> {
-        let set = self.set_properties.lock().expect("system properties");
+        let set = self.set_properties.lock();
         if let Some((_, v)) = set.iter().rev().find(|(k, _)| k == name) {
             return Some(v.clone());
         }
@@ -230,7 +230,7 @@ impl Tool {
     /// decides which entries `equals` is called on, which is why a key of another kind never
     /// raises a comparison error.
     pub(crate) fn tlc_cache_get(&self, expr: ExprId, hash: i32) -> Vec<(Value, Value)> {
-        let caches = self.tlc_caches.lock().expect("TLCCache tool objects");
+        let caches = self.tlc_caches.lock();
         match caches.get(&expr) {
             None => Vec::new(),
             Some(entries) => entries.iter().filter(|(h, _, _)| *h == hash).map(|(_, k, v)| (k.clone(), v.clone())).collect(),
@@ -238,7 +238,7 @@ impl Tool {
     }
     /// `cache.put(key, value)`, allocating the map on the node the way `setToolObject` does.
     pub(crate) fn tlc_cache_put(&self, expr: ExprId, key: Value, hash: i32, value: Value) {
-        let mut caches = self.tlc_caches.lock().expect("TLCCache tool objects");
+        let mut caches = self.tlc_caches.lock();
         caches.entry(expr).or_default().push((hash, key, value));
     }
     /// `Spec.getCounterExampleDef()`'s `OpDefNode`: the definition a counterexample is bound
@@ -261,7 +261,7 @@ impl Tool {
         if let Some(mv) = self.model_values.iter().find(|mv| mv.name == name) {
             return Some(*mv);
         }
-        let mut added = self.added_model_values.lock().expect("model values");
+        let mut added = self.added_model_values.lock();
         if let Some(mv) = added.iter().find(|mv| mv.name == name) {
             return Some(*mv);
         }
@@ -280,7 +280,7 @@ impl Tool {
         match self.model_values.get(index) {
             Some(mv) => Some(*mv),
             None => {
-                let added = self.added_model_values.lock().expect("model values");
+                let added = self.added_model_values.lock();
                 added.get(index - self.model_values.len()).copied()
             }
         }
@@ -288,12 +288,12 @@ impl Tool {
 
     /// `ModelValue.mvs.length`, which an out-of-bounds read reports.
     pub(crate) fn model_value_count(&self) -> usize {
-        self.model_values.len() + self.added_model_values.lock().expect("model values").len()
+        self.model_values.len() + self.added_model_values.lock().len()
     }
 
     /// `System.setProperty(name, value)`.
     pub(crate) fn set_property(&self, name: &str, value: String) {
-        let mut set = self.set_properties.lock().expect("system properties");
+        let mut set = self.set_properties.lock();
         match set.iter_mut().find(|(k, _)| k == name) {
             Some(slot) => slot.1 = value,
             None => set.push((name.to_string(), value)),

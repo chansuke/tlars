@@ -17,7 +17,7 @@ pub use catalog::Ec;
 
 use std::collections::BTreeSet;
 use std::io::Write;
-use std::sync::Mutex;
+use tlars_java::sync::Mutex;
 
 /// `EC.ExitStatus`. Process exit code is [`ExitStatus::code`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -221,7 +221,7 @@ impl<'w> Reporter<'w> {
     fn print_unless_suppressed(&self, class: MsgClass, ec: Ec, params: &[&str]) {
         if !self.is_suppressed(ec) {
             let text = self.message_text(class, ec, params);
-            Self::println(&mut self.inner.lock().expect("reporter lock"), &text);
+            Self::println(&mut self.inner.lock(), &text);
         }
     }
 }
@@ -233,7 +233,7 @@ impl Report for Reporter<'_> {
 
     fn error(&self, ec: Ec, params: &[&str]) -> Ec {
         let text = self.message_text(MsgClass::Error, ec, params);
-        Self::println(&mut self.inner.lock().expect("reporter lock"), &text);
+        Self::println(&mut self.inner.lock(), &text);
         ec
     }
 
@@ -254,7 +254,7 @@ impl Report for Reporter<'_> {
         if !self.cfg.warnings_enabled {
             return Ok(());
         }
-        let mut inner = self.inner.lock().expect("reporter lock");
+        let mut inner = self.inner.lock();
         let mut text = self.message_text(MsgClass::Warning, ec, params);
         if !self.cfg.tool_mode && inner.warning_history.is_empty() {
             text.push_str("\n(Use the -nowarning option to disable this warning.)");
@@ -274,7 +274,7 @@ impl Report for Reporter<'_> {
     }
 
     fn raw(&self, text: &str) {
-        let mut inner = self.inner.lock().expect("reporter lock");
+        let mut inner = self.inner.lock();
         let _ = inner.out.write_all(text.as_bytes());
         let _ = inner.out.flush();
     }
@@ -283,15 +283,15 @@ impl Report for Reporter<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Arc, Mutex as StdMutex};
+    use std::sync::Arc;
 
     /// A `Write` whose contents the test can read back.
     #[derive(Clone, Default)]
-    struct Captured(Arc<StdMutex<Vec<u8>>>);
+    struct Captured(Arc<Mutex<Vec<u8>>>);
 
     impl Write for Captured {
         fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(buf);
+            self.0.lock().extend_from_slice(buf);
             Ok(buf.len())
         }
         fn flush(&mut self) -> std::io::Result<()> {
@@ -301,7 +301,7 @@ mod tests {
 
     impl Captured {
         fn text(&self) -> String {
-            String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+            String::from_utf8(self.0.lock().clone()).expect("the reporter writes Rust strings, which are UTF-8")
         }
     }
 
