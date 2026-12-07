@@ -47,6 +47,8 @@ tlc/temporal/counterexample/cycle_satisfies_infinitely_often
 tlc/temporal/counterexample/cycle_stack_bfs_postfix
 tlc/temporal/counterexample/cycle_two_nondeterministic_choices
 tlc/temporal/counterexample/cycle_with_tableau_and_ae
+tlc/temporal/counterexample/difftrace_prefix_only_changed
+tlc/temporal/counterexample/difftrace_stuttering_tail
 tlc/temporal/counterexample/ea_action_breaks_cycle_edges
 tlc/temporal/counterexample/ea_action_keeps_cycle
 tlc/temporal/counterexample/ea_action_on_stuttering_not_trivial
@@ -77,6 +79,7 @@ tlc/temporal/counterexample/safety_like_at_deadlock
 tlc/temporal/counterexample/safety_like_box_implication
 tlc/temporal/counterexample/safety_like_branching_finds_shortest_prefix
 tlc/temporal/counterexample/safety_like_constraint_pruned_state
+tlc/temporal/counterexample/safety_like_difftrace
 tlc/temporal/counterexample/safety_like_eventual_false_with_box_conj
 tlc/temporal/counterexample/safety_like_implied_action_preempts
 tlc/temporal/counterexample/safety_like_in_initial_state
@@ -108,6 +111,7 @@ tlc/temporal/counterexample/two_properties_both_violated
 tlc/temporal/counterexample/two_properties_one_violated_named
 tlc/temporal/deadlock/action_constraint_prunes_not_deadlock
 tlc/temporal/deadlock/constraint_prunes_not_deadlock
+tlc/temporal/deadlock/continue_deadlock_with_temporal
 tlc/temporal/deadlock/deadlock_with_wf_on_disabled
 tlc/temporal/deadlock/disabled_temporal_fails_at_terminal
 tlc/temporal/deadlock/disabled_temporal_holds
@@ -419,6 +423,9 @@ tlc/temporal/implied_action/before_invariant_on_same_step
 tlc/temporal/implied_action/body_eval_error
 tlc/temporal/implied_action/body_non_boolean
 tlc/temporal/implied_action/conjunct_second_fails
+tlc/temporal/implied_action/continue_invariant_from_box
+tlc/temporal/implied_action/continue_keeps_going
+tlc/temporal/implied_action/continue_temporal_stops_at_first
 tlc/temporal/implied_action/deadlock_detected_after_implied_checks
 tlc/temporal/implied_action/disjunctive_next_names_action
 tlc/temporal/implied_action/enabled_in_body
@@ -544,6 +551,15 @@ tlc/temporal/levels/tlc_property_sf_only
 tlc/temporal/levels/tlc_property_state_with_enabled
 tlc/temporal/levels/tlc_property_unchanged_action_level
 tlc/temporal/levels/tlc_view_temporal
+tlc/temporal/modes/dump_dot_actionlabels_liveness
+tlc/temporal/modes/dump_dot_liveness_holds
+tlc/temporal/modes/dump_dot_liveness_violated
+tlc/temporal/modes/dump_dot_snapshot_liveness
+tlc/temporal/modes/dump_state_liveness
+tlc/temporal/modes/simulate_implied_action_violated
+tlc/temporal/modes/simulate_implied_init_state_level_warning
+tlc/temporal/modes/simulate_implied_init_violated
+tlc/temporal/modes/simulate_invariant_form_violated
 tlc/temporal/next_subscript/action_silent_about_subscript_variable
 tlc/temporal/next_subscript/arithmetic_with_override
 tlc/temporal/next_subscript/boolean_subscript

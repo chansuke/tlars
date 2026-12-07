@@ -120,27 +120,10 @@ impl Case {
         self.metadata.flags.iter().any(|f| f == "exit-only")
     }
 
-    /// The later milestone a case needs, if any: CLI modes and options of M5, more than one
-    /// worker of M6. These cases are recorded but not run.
+    /// The later milestone a case needs, if any: more than one worker of M6. These cases are
+    /// recorded but not run.
     pub fn deferred_to(&self) -> Option<&'static str> {
-        const M5_ARGS: &[&str] = &[
-            "-simulate",
-            "-generate",
-            "-dfid",
-            "-continue",
-            "-difftrace",
-            "-dump",
-            "-dumpTrace",
-            "-coverage",
-            "-inv",
-            "-invlevel",
-            "-postCondition",
-            "-loadTrace",
-        ];
         let args = &self.metadata.args;
-        if args.iter().any(|a| M5_ARGS.contains(&a.as_str())) {
-            return Some("M5");
-        }
         if args.windows(2).any(|w| w[0] == "-workers" && w[1] != "1") {
             return Some("M6");
         }

@@ -1,0 +1,2128 @@
+== tlc/cli/cleanup/no_effect_on_result model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/cleanup/with_violation model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 16, col 9 to line 16, col 24 of module with_violation>
+> x = 1
+> 2199:0 2 states generated, 2 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 2.
+== tlc/cli/coverage/enumeration_cost model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 6.5E-19
+> 2201:0 The coverage statistics at <date> (see https://explain.tlapl.us/module-coverage-statistics for how to interpret the following statistics).
+> 2779:0 <x line 14, col 10 to line 14, col 10 of module enumeration_cost>: 2
+> 2773:0 <Init line 15, col 1 to line 15, col 4 of module enumeration_cost>: 1:1
+> 2221:0   line 15, col 9 to line 15, col 13 of module enumeration_cost: 1
+> 2772:0 <Next line 16, col 1 to line 16, col 4 of module enumeration_cost (16 27 16 42)>: 2:6
+> 2221:0   line 16, col 27 to line 16, col 42 of module enumeration_cost: 6
+> 2202:0 End of statistics.
+> 2199:0 7 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 2.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 2 and the 95th percentile is 2).
+== tlc/cli/coverage/final_report model
+exit 0
+> 2190:0 Finished computing initial states: 2 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 4.3E-19
+> 2201:0 The coverage statistics at <date> (see https://explain.tlapl.us/module-coverage-statistics for how to interpret the following statistics).
+> 2779:0 <x line 17, col 10 to line 17, col 10 of module final_report>: 2
+> 2773:0 <Init line 18, col 1 to line 18, col 4 of module final_report>: 2:2
+> 2221:0   line 18, col 9 to line 18, col 20 of module final_report: 2
+> 2775:0   |line 18, col 15 to line 18, col 20 of module final_report: 1:3
+> 2772:0 <A line 19, col 1 to line 19, col 1 of module final_report>: 2:3
+> 2221:0   line 19, col 6 to line 19, col 10 of module final_report: 3
+> 2221:0   |line 19, col 6 to line 19, col 6 of module final_report: 4
+> 2221:0   line 19, col 15 to line 19, col 24 of module final_report: 3
+> 2772:0 <B line 20, col 1 to line 20, col 1 of module final_report>: 0:1
+> 2221:0   line 20, col 6 to line 20, col 10 of module final_report: 5
+> 2221:0   |line 20, col 6 to line 20, col 6 of module final_report: 4
+> 2221:0   line 20, col 15 to line 20, col 20 of module final_report: 1
+> 2774:0 <Inv line 24, col 1 to line 24, col 3 of module final_report>
+> 2221:0   line 24, col 8 to line 24, col 12 of module final_report: 4
+> 2778:0 <AC line 23, col 1 to line 23, col 2 of module final_report>: 4:4
+> 2221:0   line 23, col 7 to line 23, col 12 of module final_report: 4
+> 2778:0 <C line 22, col 1 to line 22, col 1 of module final_report>: 6:6
+> 2221:0   line 22, col 6 to line 22, col 10 of module final_report: 6
+> 2202:0 End of statistics.
+> 2199:0 6 states generated, 4 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/coverage/interval_zero model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2201:0 The coverage statistics at <date> (see https://explain.tlapl.us/module-coverage-statistics for how to interpret the following statistics).
+> 2779:0 <x line 14, col 10 to line 14, col 10 of module interval_zero>: 2
+> 2773:0 <Init line 15, col 1 to line 15, col 4 of module interval_zero>: 1:1
+> 2221:0   line 15, col 9 to line 15, col 13 of module interval_zero: 1
+> 2772:0 <Next line 16, col 1 to line 16, col 4 of module interval_zero>: 2:3
+> 2221:0   line 16, col 9 to line 16, col 24 of module interval_zero: 3
+> 2202:0 End of statistics.
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/coverage/spec_form model
+exit 0
+> 2212:0 Implied-temporal checking--satisfiability problem has 1 branches.
+> 2190:0 Finished computing initial states: 2 distinct states generated at <date>.
+> 2192:0 Checking temporal properties for the complete state space with 4 total distinct states at (<date>)
+> 2267:0 Finished checking temporal properties in <time> at <date>
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 4.3E-19
+> 2201:0 The coverage statistics at <date> (see https://explain.tlapl.us/module-coverage-statistics for how to interpret the following statistics).
+> 2779:0 <x line 14, col 10 to line 14, col 10 of module spec_form>: 2
+> 2773:0 <Init line 15, col 1 to line 15, col 4 of module spec_form>: 2:2
+> 2221:0   line 15, col 9 to line 15, col 20 of module spec_form: 2
+> 2775:0   |line 15, col 15 to line 15, col 20 of module spec_form: 1:3
+> 2772:0 <A line 16, col 1 to line 16, col 1 of module spec_form>: 2:3
+> 2221:0   line 16, col 6 to line 16, col 10 of module spec_form: 3
+> 2221:0   |line 16, col 6 to line 16, col 6 of module spec_form: 4
+> 2221:0   line 16, col 15 to line 16, col 24 of module spec_form: 3
+> 2772:0 <B line 17, col 1 to line 17, col 1 of module spec_form>: 0:1
+> 2221:0   line 17, col 6 to line 17, col 10 of module spec_form: 5
+> 2221:0   |line 17, col 6 to line 17, col 6 of module spec_form: 4
+> 2221:0   line 17, col 15 to line 17, col 20 of module spec_form: 1
+> 2202:0 End of statistics.
+> 2199:0 6 states generated, 4 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/coverage/uncovered_action_is_listed model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 5.4E-20
+> 2201:0 The coverage statistics at <date> (see https://explain.tlapl.us/module-coverage-statistics for how to interpret the following statistics).
+> 2779:0 <x line 14, col 10 to line 14, col 10 of module uncovered_action_is_listed>: 0
+> 2773:0 <Init line 15, col 1 to line 15, col 4 of module uncovered_action_is_listed>: 1:1
+> 2221:0   line 15, col 9 to line 15, col 13 of module uncovered_action_is_listed: 1
+> 2772:0 <A line 16, col 1 to line 16, col 1 of module uncovered_action_is_listed>: 0:1
+> 2221:0   line 16, col 6 to line 16, col 11 of module uncovered_action_is_listed: 1
+> 2772:0 <B line 17, col 1 to line 17, col 1 of module uncovered_action_is_listed>: 0:0
+> 2221:0   line 17, col 6 to line 17, col 10 of module uncovered_action_is_listed: 1
+> 2221:0   line 17, col 15 to line 17, col 20 of module uncovered_action_is_listed: 0
+> 2202:0 End of statistics.
+> 2199:0 2 states generated, 1 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 1.
+> 2268:0 The average outdegree of the complete state graph is 0 (minimum is 0, the maximum 0 and the 95th percentile is 0).
+== tlc/cli/coverage/with_violation model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 17, col 9 to line 17, col 24 of module with_violation>
+> x = 1
+> 2201:0 The coverage statistics at <date> (see https://explain.tlapl.us/module-coverage-statistics for how to interpret the following statistics).
+> 2779:0 <x line 15, col 10 to line 15, col 10 of module with_violation>: 0
+> 2773:0 <Init line 16, col 1 to line 16, col 4 of module with_violation>: 2:2
+> 2221:0   line 16, col 9 to line 16, col 13 of module with_violation: 2
+> 2772:0 <Next line 17, col 1 to line 17, col 4 of module with_violation>: 1:3
+> 2221:0   line 17, col 9 to line 17, col 24 of module with_violation: 2
+> 2221:0   |line 17, col 14 to line 17, col 24 of module with_violation: 3
+> 2774:0 <Inv line 18, col 1 to line 18, col 3 of module with_violation>
+> 2221:0   line 18, col 8 to line 18, col 12 of module with_violation: 2
+> 2202:0 End of statistics.
+> 2199:0 2 states generated, 2 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 2.
+== tlc/cli/deadlock/default_reports model
+exit 11
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2114:1 Deadlock reached.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 13, col 9 to line 13, col 27 of module default_reports>
+> x = 1
+> 2199:0 2 states generated, 2 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 2.
+== tlc/cli/deadlock/dfid_honors_flag model
+exit 0
+> 2208:0 Finished computing initial states: 1 states generated, with 1 of them distinct.
+> 2205:0 Starting level 2: 1 states generated, 1 distinct states found.
+> 2205:0 Starting level 3: 2 states generated, 2 distinct states found.
+> 2206:0 Progress(-1) at <date>: 3 states generated, 2 distinct states found, -1 states left on queue.
+> 2204:0 3 states generated, 2 distinct states found.
+== tlc/cli/deadlock/dfid_reports_deadlock model
+exit 11
+> 2208:0 Finished computing initial states: 1 states generated, with 1 of them distinct.
+> 2205:0 Starting level 2: 1 states generated, 1 distinct states found.
+> 2205:0 Starting level 3: 2 states generated, 2 distinct states found.
+> 2114:1 Deadlock reached.
+> 2121:1 The behavior up to this point is:
+> 2216:4 1:
+> x = 0
+> 2216:4 2:
+> x = 1
+> 2206:0 Progress(-1) at <date>: 3 states generated, 2 distinct states found, -1 states left on queue.
+> 2204:0 3 states generated, 2 distinct states found.
+== tlc/cli/deadlock/flag_beats_config_true model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 2 states generated, 2 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 2.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/deadlock/flag_disables model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 2 states generated, 2 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 2.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/deadlock/flag_given_twice model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 2 states generated, 2 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 2.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/deadlock/simulate_honors_config_false model
+exit 0
+> 2269:0 Computed 1 initial states...
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2209:0 Progress(1) at <date>: 2 states generated, -1 distinct states found, -1 states left on queue.
+> 2209:0 Progress(1) at <date>: 2 states generated, -1 distinct states found, -1 states left on queue.
+> 2210:0 The number of states generated: 2
+> Simulation using seed 4 and aril 0
+== tlc/cli/deadlock/simulate_honors_flag model
+exit 0
+> 2269:0 Computed 1 initial states...
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2209:0 Progress(1) at <date>: 2 states generated, -1 distinct states found, -1 states left on queue.
+> 2209:0 Progress(1) at <date>: 2 states generated, -1 distinct states found, -1 states left on queue.
+> 2210:0 The number of states generated: 2
+> Simulation using seed 4 and aril 0
+== tlc/cli/depth/ignored_when_model_checking model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/depth/limits_simulation_before_violation model
+exit 0
+> 2269:0 Computed 1 initial states...
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2209:0 Progress(1) at <date>: 4 states generated, -1 distinct states found, -1 states left on queue.
+> 2209:0 Progress(1) at <date>: 4 states generated, -1 distinct states found, -1 states left on queue.
+> 2210:0 The number of states generated: 4
+> Simulation using seed 4 and aril 0
+== tlc/cli/depth/negative_accepted_when_model_checking model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/depth/simulation_reaches_violation_within_depth model
+exit 12
+> 2269:0 Computed 1 initial states...
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Init line 18, col 9 to line 18, col 13 of module simulation_reaches_violation_within_depth>
+> x = 0
+> 2217:4 2: <Next line 19, col 9 to line 19, col 18 of module simulation_reaches_violation_within_depth>
+> x = 1
+> 2217:4 3: <Next line 19, col 9 to line 19, col 18 of module simulation_reaches_violation_within_depth>
+> x = 2
+> 2217:4 4: <Next line 19, col 9 to line 19, col 18 of module simulation_reaches_violation_within_depth>
+> x = 3
+> 2209:0 Progress(1) at <date>: 4 states generated, -1 distinct states found, -1 states left on queue.
+> 2210:0 The number of states generated: 4
+> Simulation using seed 4 and aril 0
+> 2209:0 Progress(1) at <date>: 4 states generated, -1 distinct states found, -1 states left on queue.
+== tlc/cli/difftrace/changed_variable_only model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> /\ x = 0
+> /\ y = 0
+> 2217:4 2: <Next line 16, col 9 to line 16, col 33 of module changed_variable_only>
+> /\ x = 1
+> 2217:4 3: <Next line 16, col 9 to line 16, col 33 of module changed_variable_only>
+> /\ x = 2
+> /\ y = 0
+> 2199:0 3 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+== tlc/cli/difftrace/default_prints_full_states model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> /\ x = 0
+> /\ y = 0
+> 2217:4 2: <Next line 14, col 9 to line 14, col 33 of module default_prints_full_states>
+> /\ x = 1
+> /\ y = 0
+> 2217:4 3: <Next line 14, col 9 to line 14, col 33 of module default_prints_full_states>
+> /\ x = 2
+> /\ y = 0
+> 2199:0 3 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+== tlc/cli/difftrace/lasso_back_to_state model
+exit 13
+> 2212:0 Implied-temporal checking--satisfiability problem has 1 branches.
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2192:0 Checking temporal properties for the complete state space with 2 total distinct states at (<date>)
+> 2116:1 Temporal property Prop was violated.
+> 2264:1 The following behavior constitutes a counter-example:
+> 2217:4 1: <Initial predicate>
+> /\ x = 0
+> /\ y = 0
+> 2217:4 2: <Next line 15, col 9 to line 15, col 39 of module lasso_back_to_state>
+> /\ x = 1
+> 2122:4 1: Back to state: <Next line 15, col 9 to line 15, col 39 of module lasso_back_to_state>
+> 2267:0 Finished checking temporal properties in <time> at <date>
+> 2199:0 3 states generated, 2 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 2.
+== tlc/cli/difftrace/stuttering_step_shows_nothing_changed model
+exit 13
+> 2212:0 Implied-temporal checking--satisfiability problem has 1 branches.
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2192:0 Checking temporal properties for the complete state space with 2 total distinct states at (<date>)
+> 2116:1 Temporal property Prop was violated.
+> 2264:1 The following behavior constitutes a counter-example:
+> 2217:4 1: <Initial predicate>
+> /\ x = 0
+> /\ y = 0
+> 2217:4 2: <Next line 16, col 9 to line 16, col 42 of module stuttering_step_shows_nothing_changed>
+> /\ x = 1
+> 2218:4 3: Stuttering
+> 2267:0 Finished checking temporal properties in <time> at <date>
+> 2199:0 2 states generated, 2 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 2.
+== tlc/cli/difftrace/with_alias model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> /\ p = 0
+> /\ q = 0
+> 2217:4 2: <Next line 17, col 9 to line 17, col 33 of module with_alias>
+> /\ p = 1
+> 2217:4 3: <Next line 17, col 9 to line 17, col 33 of module with_alias>
+> /\ p = 2
+> /\ q = 0
+> 2199:0 3 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+== tlc/cli/dump/dot_file model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/dump/dot_options model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/dump/dot_prefix_any_word model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/dump/metadir_placeholder model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/dump/plain_file model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/dump/suffix_not_doubled model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/dump/with_symmetry model
+exit 0
+> 2191:0 Finished computing initial states: 2 states generated, with 1 of them distinct at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.1E-19
+> 2199:0 3 states generated, 1 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 1.
+> 2268:0 The average outdegree of the complete state graph is 0 (minimum is 0, the maximum 0 and the 95th percentile is 0).
+== tlc/cli/inv/added_after_config_invariants model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant First is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 17, col 9 to line 17, col 24 of module added_after_config_invariants>
+> x = 1
+> 2199:0 2 states generated, 2 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 2.
+== tlc/cli/inv/holds model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/inv/instance_form_loads_module model
+exit 12
+> 2107:1 Invariant __DebuggerExpr__<id> is violated by the initial state:
+> x = 0
+== tlc/cli/inv/level_invariant_large model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 5.4E-20
+> 2199:0 2 states generated, 1 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 1.
+> 2268:0 The average outdegree of the complete state graph is 0 (minimum is 0, the maximum 0 and the 95th percentile is 0).
+== tlc/cli/inv/level_invariant_two model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant __DebuggerExpr__<id> is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 16, col 9 to line 16, col 24 of module level_invariant_two>
+> x = 1
+> 2199:0 2 states generated, 2 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 2.
+== tlc/cli/inv/level_invariant_zero model
+exit 12
+> 2107:1 Invariant __DebuggerExpr__<id> is violated by the initial state:
+> x = 0
+== tlc/cli/inv/level_negative model
+exit 150
+> 2171:1 Parsing or semantic analysis failed.
+> 2171:0 Parsing or semantic analysis failed.Unknown location
+> 
+> Semantic error while parsing breakpoint expression "LET _T == INSTANCE TLC _N == INSTANCE Naturals IN _N!<(_T!TLCGet("level"), -1)"
+== tlc/cli/inv/parse_error model
+exit 150
+> 2171:1 Parsing or semantic analysis failed.
+> 2171:0 Parsing or semantic analysis failed.Syntax error while parsing breakpoint expression "x <"
+== tlc/cli/inv/two_flags_both_checked model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant __DebuggerExpr__<id> is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 18, col 9 to line 18, col 24 of module two_flags_both_checked>
+> x = 1
+> 2199:0 2 states generated, 2 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 2.
+== tlc/cli/inv/unknown_identifier model
+exit 150
+> 2171:1 Parsing or semantic analysis failed.
+> 2171:0 Parsing or semantic analysis failed.Unknown location
+> 
+> Semantic error while parsing breakpoint expression "nope = 1"
+== tlc/cli/inv/uses_a_definition model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant __DebuggerExpr__<id> is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 16, col 9 to line 16, col 24 of module uses_a_definition>
+> x = 1
+> 2217:4 3: <Next line 16, col 9 to line 16, col 24 of module uses_a_definition>
+> x = 2
+> 2199:0 3 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+== tlc/cli/inv/violated model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant __DebuggerExpr__<id> is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 16, col 9 to line 16, col 24 of module violated>
+> x = 1
+> 2199:0 2 states generated, 2 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 2.
+== tlc/cli/max_set_size/filter_at_bound_after_growth model
+exit 0
+> | 20
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/max_set_size/filter_one_past_bound_after_growth model
+exit 10
+> 2105:1 Evaluating assumption line 12, col 8 to line 12, col 48 of module filter_one_past_bound_after_growth failed.
+> Attempted to construct a set with too many elements (>20).
+== tlc/cli/max_set_size/filter_past_default_capacity model
+exit 10
+> 2105:1 Evaluating assumption line 12, col 8 to line 12, col 48 of module filter_past_default_capacity failed.
+> Attempted to construct a set with too many elements (>5).
+== tlc/cli/max_set_size/filter_within_default_capacity model
+exit 0
+> | 10
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/max_set_size/lazy_membership_needs_no_enumeration model
+exit 0
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/max_set_size/model_check_initial_states_ignore_bound model
+exit 0
+> 2269:0 Computed 2 initial states...
+> 2269:0 Computed 4 initial states...
+> 2269:0 Computed 8 initial states...
+> 2190:0 Finished computing initial states: 9 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 4.4E-18
+> 2199:0 18 states generated, 9 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 1.
+> 2268:0 The average outdegree of the complete state graph is 0 (minimum is 0, the maximum 0 and the 95th percentile is 0).
+== tlc/cli/max_set_size/model_check_successors_ignore_bound model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 4.4E-17
+> 2199:0 91 states generated, 10 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 2.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 9 and the 95th percentile is 9).
+== tlc/cli/max_set_size/presized_function_set_ignores_bound model
+exit 0
+> | {<<1, 1>>, <<1, 2>>, <<2, 1>>, <<2, 2>>}
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/max_set_size/presized_subset_ignores_bound model
+exit 0
+> | {{}, {1}, {2}, {1, 2}}
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/messages_as_errors/info_code_is_not_promoted model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/messages_as_errors/listing_absent_warning_does_nothing model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/messages_as_errors/sany_warning_fails_parse model
+exit 150
+> | Warning treated as error: line 12, col 9 to line 12, col 9 of module sany_warning_fails_parse
+> | The field name "a" in the record constructor is identical to the existing definition or declaration
+> | named a, located at line 11, col 1 to line 11, col 6 of module sany_warning_fails_parse.
+> | The field in the record will not take the value of the a definition or declaration.
+> | In TLA+, field names in records are strings, regardless of any similarly named declarations or definitions.
+> | Therefore, DOMAIN [a |-> ...] = {"a"} holds true.
+> 3002:1 Parsing or semantic analysis failed.
+== tlc/cli/messages_as_errors/unchanged_warning_promoted model
+exit 75
+> 2102:1 While working on the initial state:
+> x = 0
+> 2143:0 The variable x was changed while it is specified as UNCHANGED at
+> line 17, col 26 to line 17, col 26 of module unchanged_warning_promoted
+> 2103:1 The error occurred when TLC was evaluating the nested
+> expressions at the following positions:
+> 0. Line 16, column 9 to line 16, column 13 in unchanged_warning_promoted
+> 1. Line 19, column 8 to line 19, column 16 in unchanged_warning_promoted
+> 2. Line 19, column 16 to line 19, column 16 in unchanged_warning_promoted
+> 3. Line 17, column 6 to line 17, column 26 in unchanged_warning_promoted
+> 4. Line 17, column 6 to line 17, column 11 in unchanged_warning_promoted
+> 5. Line 17, column 16 to line 17, column 26 in unchanged_warning_promoted
+> 6. Line 17, column 26 to line 17, column 26 in unchanged_warning_promoted
+> 2199:0 1 states generated, 1 distinct states found, 1 states left on queue.
+> 2194:0 The depth of the complete state graph search is 1.
+== tlc/cli/messages_as_errors/unlisted_warning_stays_warning model
+exit 0
+> 2149:3 The invariant K is a constant-level formula (i.e., it contains no variables, primes, or temporal operators) and evaluates to TRUE. To assert constant-level formulas in your spec, use ASSUME ConstInv. If you optionally want to give the assumption a name, write ASSUME YourAssumption == ConstInv instead. See https://explain.tlapl.us/assumptions-and-invariants for additional details.
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/messages_as_errors/warning_stops_run model
+exit 255
+> 2149:1 The invariant K is a constant-level formula (i.e., it contains no variables, primes, or temporal operators) and evaluates to TRUE. To assert constant-level formulas in your spec, use ASSUME ConstInv. If you optionally want to give the assumption a name, write ASSUME YourAssumption == ConstInv instead. See https://explain.tlapl.us/assumptions-and-invariants for additional details.
+== tlc/cli/modelcheck/default_mode model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/modelcheck/does_not_cancel_simulate model
+exit 12
+> 2269:0 Computed 1 initial states...
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Init line 17, col 9 to line 17, col 13 of module does_not_cancel_simulate>
+> x = 0
+> 2217:4 2: <Next line 18, col 9 to line 18, col 18 of module does_not_cancel_simulate>
+> x = 1
+> 2217:4 3: <Next line 18, col 9 to line 18, col 18 of module does_not_cancel_simulate>
+> x = 2
+> 2217:4 4: <Next line 18, col 9 to line 18, col 18 of module does_not_cancel_simulate>
+> x = 3
+> 2209:0 Progress(1) at <date>: 4 states generated, -1 distinct states found, -1 states left on queue.
+> 2210:0 The number of states generated: 4
+> Simulation using seed 4 and aril 0
+> 2209:0 Progress(1) at <date>: 4 states generated, -1 distinct states found, -1 states left on queue.
+== tlc/cli/nowarning/default_prints_warning model
+exit 0
+> 2149:3 The invariant K is a constant-level formula (i.e., it contains no variables, primes, or temporal operators) and evaluates to TRUE. To assert constant-level formulas in your spec, use ASSUME ConstInv. If you optionally want to give the assumption a name, write ASSUME YourAssumption == ConstInv instead. See https://explain.tlapl.us/assumptions-and-invariants for additional details.
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/nowarning/errors_still_print model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 16, col 9 to line 16, col 24 of module errors_still_print>
+> x = 1
+> 2199:0 2 states generated, 2 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 2.
+== tlc/cli/nowarning/flag_silences_warning model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/nowarning/silences_sany_warning model
+exit 0
+> | line 11, col 9 to line 11, col 9 of module silences_sany_warning
+> | The field name "a" in the record constructor is identical to the existing definition or declaration
+> | named a, located at line 10, col 1 to line 10, col 6 of module silences_sany_warning.
+> | The field in the record will not take the value of the a definition or declaration.
+> | In TLA+, field names in records are strings, regardless of any similarly named declarations or definitions.
+> | Therefore, DOMAIN [a |-> ...] = {"a"} holds true.
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/other/checkpoint_zero model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/other/continue_flag model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 39, col 9 to line 39, col 24 of module continue_flag>
+> x = 1
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 39, col 9 to line 39, col 24 of module continue_flag>
+> x = 1
+> 2217:4 3: <Next line 39, col 9 to line 39, col 24 of module continue_flag>
+> x = 2
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/other/dump_trace_any_case model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 18, col 9 to line 18, col 24 of module dump_trace_any_case>
+> x = 1
+> 2217:4 3: <Next line 18, col 9 to line 18, col 24 of module dump_trace_any_case>
+> x = 2
+> | "CounterExample written: trace.json"
+> 2199:0 3 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+== tlc/cli/other/dump_trace_json model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 18, col 9 to line 18, col 24 of module dump_trace_json>
+> x = 1
+> 2217:4 3: <Next line 18, col 9 to line 18, col 24 of module dump_trace_json>
+> x = 2
+> | "CounterExample written: trace.json"
+> 2199:0 3 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+== tlc/cli/other/dump_trace_on_success model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/other/fp_last_polynomial model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/other/fp_other_polynomial model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/other/fpbits model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/other/fpmem_absolute_deprecated model
+exit 0
+> | Using -fpmem with an abolute memory value has been deprecated. Please allocate memory for the TLC process via the JVM mechanisms and use -fpmem to set the fraction to be used for fingerprint storage.
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/other/fpmem_fraction model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/other/gzip model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/other/lncheck_upper_case model
+exit 13
+> 2212:0 Implied-temporal checking--satisfiability problem has 1 branches.
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2192:0 Checking temporal properties for the complete state space with 3 total distinct states at (<date>)
+> 2116:1 Temporal property Prop was violated.
+> 2264:1 The following behavior constitutes a counter-example:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2218:4 2: Stuttering
+> 2267:0 Finished checking temporal properties in <time> at <date>
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+== tlc/cli/other/load_trace_missing_file model
+exit 75
+> 2102:1 While working on the initial state:
+> x = 0
+> 2154:0 Attempted to apply the operator overridden by the Java method
+> public static tlc2.value.IValue tlc2.module.Json.deserialize(tlc2.value.impl.StringValue) throws java.io.IOException,
+> but it produced the following error:
+> no_such_trace.json (No such file or directory)
+> 2103:1 The error occurred when TLC was evaluating the nested
+> expressions at the following positions:
+> 0. Line 16, column 9 to line 16, column 13 in load_trace_missing_file
+> 1. Line 41, column 5 to line 66, column 60 in _JsonTrace
+> 2. Line 59, column 8 to line 66, column 60 in _JsonTrace
+> 3. Line 59, column 8 to line 59, column 29 in _JsonTrace
+> 4. Line 59, column 18 to line 59, column 29 in _JsonTrace
+> 5. Line 59, column 25 to line 59, column 29 in _JsonTrace
+> 6. Line 49, column 18 to line 49, column 58 in _JsonTrace
+> 7. Line 49, column 18 to line 49, column 49 in _JsonTrace
+> 8. Line 49, column 18 to line 49, column 31 in _JsonTrace
+> 9. Line 26, column 25 to line 26, column 60 in _JsonTrace
+> 2199:0 1 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 1.
+== tlc/cli/other/metadir_relative model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/other/recover_missing_directory model
+exit 255
+> 1000:1 TLC threw an unexpected exception.
+> This was probably caused by an error in the spec or model.
+> See the User Output or TLC Console for clues to what happened.
+> The exception was a java.io.FileNotFoundException
+> : no_such_checkpoint/vars.chkpt (No such file or directory)
+== tlc/cli/other/user_file_takes_print_output model
+exit 0
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/other/workers_one model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/post_condition/evaluation_error model
+exit 150
+> | Fatal errors while parsing TLA+ spec in file evaluation_error
+> | In module evaluation_error
+> | Cannot find source file for module cli_post_fixture imported in module evaluation_error.
+> | *** Errors: 1
+> | In module evaluation_error
+> | Cannot find source file for module cli_post_fixture imported in module evaluation_error.
+> 3002:1 Parsing or semantic analysis failed.
+== tlc/cli/post_condition/fails model
+exit 150
+> | Fatal errors while parsing TLA+ spec in file fails
+> | In module fails
+> | Cannot find source file for module cli_post_fixture imported in module fails.
+> | *** Errors: 1
+> | In module fails
+> | Cannot find source file for module cli_post_fixture imported in module fails.
+> 3002:1 Parsing or semantic analysis failed.
+== tlc/cli/post_condition/flag_any_case model
+exit 150
+> | Fatal errors while parsing TLA+ spec in file flag_any_case
+> | In module flag_any_case
+> | Cannot find source file for module cli_post_fixture imported in module flag_any_case.
+> | *** Errors: 1
+> | In module flag_any_case
+> | Cannot find source file for module cli_post_fixture imported in module flag_any_case.
+> 3002:1 Parsing or semantic analysis failed.
+== tlc/cli/post_condition/holds model
+exit 150
+> | Fatal errors while parsing TLA+ spec in file holds
+> | In module holds
+> | Cannot find source file for module cli_post_fixture imported in module holds.
+> | *** Errors: 1
+> | In module holds
+> | Cannot find source file for module cli_post_fixture imported in module holds.
+> 3002:1 Parsing or semantic analysis failed.
+== tlc/cli/post_condition/skipped_after_violation model
+exit 150
+> | Fatal errors while parsing TLA+ spec in file skipped_after_violation
+> | In module skipped_after_violation
+> | Cannot find source file for module cli_post_fixture imported in module skipped_after_violation.
+> | *** Errors: 1
+> | In module skipped_after_violation
+> | Cannot find source file for module cli_post_fixture imported in module skipped_after_violation.
+> 3002:1 Parsing or semantic analysis failed.
+== tlc/cli/post_condition/unknown_module model
+exit 150
+> | Fatal errors while parsing TLA+ spec in file unknown_module
+> | In module unknown_module
+> | Cannot find source file for module NoSuchModule imported in module unknown_module.
+> | *** Errors: 1
+> | In module unknown_module
+> | Cannot find source file for module NoSuchModule imported in module unknown_module.
+> 3002:1 Parsing or semantic analysis failed.
+== tlc/cli/post_condition/unknown_operator model
+exit 150
+> | Fatal errors while parsing TLA+ spec in file unknown_operator
+> | In module unknown_operator
+> | Cannot find source file for module cli_post_fixture imported in module unknown_operator.
+> | *** Errors: 1
+> | In module unknown_operator
+> | Cannot find source file for module cli_post_fixture imported in module unknown_operator.
+> 3002:1 Parsing or semantic analysis failed.
+== tlc/cli/seed/aril_ignored_when_model_checking model
+exit 0
+> | 730610
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/seed/default_runner_seed model
+exit 0
+> | 730610
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/seed/generate_trace_depends_on_seed model
+exit 12
+> 2269:0 Computed 1 initial states...
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Init line 18, col 9 to line 18, col 13 of module generate_trace_depends_on_seed>
+> x = 0
+> 2217:4 2: <Next line 19, col 9 to line 19, col 36 of module generate_trace_depends_on_seed>
+> x = 1
+> 2217:4 3: <Next line 19, col 9 to line 19, col 36 of module generate_trace_depends_on_seed>
+> x = 2
+> 2217:4 4: <Next line 19, col 9 to line 19, col 36 of module generate_trace_depends_on_seed>
+> x = 5
+> 2217:4 5: <Next line 19, col 9 to line 19, col 36 of module generate_trace_depends_on_seed>
+> x = 8
+> 2217:4 6: <Next line 19, col 9 to line 19, col 36 of module generate_trace_depends_on_seed>
+> x = 10
+> 2209:0 Progress(1) at <date>: 6 states generated, -1 distinct states found, -1 states left on queue.
+> 2210:0 The number of states generated: 6
+> Simulation using seed 7 and aril 0
+> 2209:0 Progress(1) at <date>: 6 states generated, -1 distinct states found, -1 states left on queue.
+== tlc/cli/seed/last_seed_wins model
+exit 0
+> | 730700
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/seed/seed_max_long model
+exit 0
+> | 268943
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/seed/seed_negative model
+exit 0
+> | 269122
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/seed/seed_seven model
+exit 0
+> | 730700
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/seed/seed_zero model
+exit 0
+> | 730968
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/seed/simulate_trace_depends_on_seed model
+exit 12
+> 2269:0 Computed 1 initial states...
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Init line 18, col 9 to line 18, col 13 of module simulate_trace_depends_on_seed>
+> x = 0
+> 2217:4 2: <Next line 19, col 9 to line 19, col 36 of module simulate_trace_depends_on_seed>
+> x = 1
+> 2217:4 3: <Next line 19, col 9 to line 19, col 36 of module simulate_trace_depends_on_seed>
+> x = 2
+> 2217:4 4: <Next line 19, col 9 to line 19, col 36 of module simulate_trace_depends_on_seed>
+> x = 3
+> 2217:4 5: <Next line 19, col 9 to line 19, col 36 of module simulate_trace_depends_on_seed>
+> x = 4
+> 2217:4 6: <Next line 19, col 9 to line 19, col 36 of module simulate_trace_depends_on_seed>
+> x = 6
+> 2217:4 7: <Next line 19, col 9 to line 19, col 36 of module simulate_trace_depends_on_seed>
+> x = 9
+> 2217:4 8: <Next line 19, col 9 to line 19, col 36 of module simulate_trace_depends_on_seed>
+> x = 10
+> 2209:0 Progress(1) at <date>: 20 states generated, -1 distinct states found, -1 states left on queue.
+> 2210:0 The number of states generated: 20
+> Simulation using seed 7 and aril 0
+> 2209:0 Progress(1) at <date>: 20 states generated, -1 distinct states found, -1 states left on queue.
+== tlc/cli/suppress_messages/error_codes_still_print model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 17, col 9 to line 17, col 24 of module error_codes_still_print>
+> x = 1
+> 2199:0 2 states generated, 2 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 2.
+== tlc/cli/suppress_messages/info_code model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/suppress_messages/other_code_leaves_warning model
+exit 0
+> 2149:3 The invariant K is a constant-level formula (i.e., it contains no variables, primes, or temporal operators) and evaluates to TRUE. To assert constant-level formulas in your spec, use ASSUME ConstInv. If you optionally want to give the assumption a name, write ASSUME YourAssumption == ConstInv instead. See https://explain.tlapl.us/assumptions-and-invariants for additional details.
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/suppress_messages/repeated_code model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/suppress_messages/sany_warning_code model
+exit 0
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/suppress_messages/sany_warning_default model
+exit 0
+> | line 9, col 9 to line 9, col 9 of module sany_warning_default
+> | The field name "a" in the record constructor is identical to the existing definition or declaration
+> | named a, located at line 8, col 1 to line 8, col 6 of module sany_warning_default.
+> | The field in the record will not take the value of the a definition or declaration.
+> | In TLA+, field names in records are strings, regardless of any similarly named declarations or definitions.
+> | Therefore, DOMAIN [a |-> ...] = {"a"} holds true.
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/suppress_messages/several_codes model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/suppress_messages/spaces_in_list model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/suppress_messages/state_code_hides_trace model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2199:0 2 states generated, 2 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 2.
+== tlc/cli/suppress_messages/warning_code model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/terse/default_expands_subset model
+exit 12
+> 2107:1 Invariant Inv is violated by the initial state:
+> x = {{}, {1}, {2}, {1, 2}}
+== tlc/cli/terse/fcn_lambda model
+exit 0
+> | <<1>>
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/terse/set_cap model
+exit 0
+> | {2}
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/terse/set_cup model
+exit 0
+> | {1, 2}
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/terse/set_diff model
+exit 0
+> | {1}
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/terse/set_of_fcns model
+exit 0
+> | [{1} -> {2}]
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/terse/set_of_rcds model
+exit 0
+> | [a: {1}]
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/terse/set_of_tuples model
+exit 0
+> | ({1} \X {2})
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/terse/set_pred model
+exit 0
+> | {2}
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/terse/terse_keeps_subset model
+exit 0
+> | SUBSET {1, 2}
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/terse/union model
+exit 0
+> | {1, 2}
+> 2190:0 Finished computing initial states: 0 distinct states generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 0.0
+> 2199:0 0 states generated, 0 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 0.
+== tlc/cli/trace_spec/generate_beats_no_te model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 19, col 9 to line 19, col 24 of module generate_beats_no_te>
+> x = 1
+> 2217:4 3: <Next line 19, col 9 to line 19, col 24 of module generate_beats_no_te>
+> x = 2
+> 2199:0 3 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2501:0 Trace exploration spec path: ./te_out.tla
+== tlc/cli/trace_spec/generate_named_file model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 18, col 9 to line 18, col 24 of module generate_named_file>
+> x = 1
+> 2217:4 3: <Next line 18, col 9 to line 18, col 24 of module generate_named_file>
+> x = 2
+> 2199:0 3 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2501:0 Trace exploration spec path: ./te_out.tla
+== tlc/cli/trace_spec/generate_nomonolith_consumed model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 19, col 9 to line 19, col 24 of module generate_nomonolith_consumed>
+> x = 1
+> 2217:4 3: <Next line 19, col 9 to line 19, col 24 of module generate_nomonolith_consumed>
+> x = 2
+> 2199:0 3 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2501:0 Trace exploration spec path: ./te_out.tla
+== tlc/cli/trace_spec/generate_without_bin model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 19, col 9 to line 19, col 24 of module generate_without_bin>
+> x = 1
+> 2217:4 3: <Next line 19, col 9 to line 19, col 24 of module generate_without_bin>
+> x = 2
+> 2199:0 3 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2501:0 Trace exploration spec path: ./te_out.tla
+== tlc/cli/trace_spec/nested_output_directory_created model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 18, col 9 to line 18, col 24 of module nested_output_directory_created>
+> x = 1
+> 2217:4 3: <Next line 18, col 9 to line 18, col 24 of module nested_output_directory_created>
+> x = 2
+> 2405:1 Evaluating postcondition _TLCTraceSilent at line 28, col 5 to line 28, col 21 of module _TLCTrace failed.
+> 2154:0 Attempted to apply the operator overridden by the Java method
+> public static final tlc2.value.IValue tlc2.module._TLCTrace.ioSerialize(tlc2.value.IValue,tlc2.value.impl.StringValue) throws java.io.IOException,
+> but it produced the following error:
+> made/here/te_out.bin (No such file or directory)
+> 2199:0 3 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2501:0 Trace exploration spec path: made/here/te_out.tla
+== tlc/cli/trace_spec/no_generate_spec_te model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 16, col 9 to line 16, col 24 of module no_generate_spec_te>
+> x = 1
+> 2217:4 3: <Next line 16, col 9 to line 16, col 24 of module no_generate_spec_te>
+> x = 2
+> 2199:0 3 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+== tlc/cli/trace_spec/no_generate_spec_te_bin model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 16, col 9 to line 16, col 24 of module no_generate_spec_te_bin>
+> x = 1
+> 2217:4 3: <Next line 16, col 9 to line 16, col 24 of module no_generate_spec_te_bin>
+> x = 2
+> 2199:0 3 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+== tlc/cli/trace_spec/no_te model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 16, col 9 to line 16, col 24 of module no_te>
+> x = 1
+> 2217:4 3: <Next line 16, col 9 to line 16, col 24 of module no_te>
+> x = 2
+> 2199:0 3 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+== tlc/cli/trace_spec/no_te_any_case model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 16, col 9 to line 16, col 24 of module no_te_any_case>
+> x = 1
+> 2217:4 3: <Next line 16, col 9 to line 16, col 24 of module no_te_any_case>
+> x = 2
+> 2199:0 3 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+== tlc/cli/trace_spec/no_te_bin model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 16, col 9 to line 16, col 24 of module no_te_bin>
+> x = 1
+> 2217:4 3: <Next line 16, col 9 to line 16, col 24 of module no_te_bin>
+> x = 2
+> 2199:0 3 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+== tlc/cli/trace_spec/no_te_bin_any_case model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 16, col 9 to line 16, col 24 of module no_te_bin_any_case>
+> x = 1
+> 2217:4 3: <Next line 16, col 9 to line 16, col 24 of module no_te_bin_any_case>
+> x = 2
+> 2199:0 3 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+== tlc/cli/trace_spec/single_state_trace_writes_nothing model
+exit 12
+> 2107:1 Invariant Inv is violated by the initial state:
+> x = 0
+== tlc/cli/trace_spec/success_writes_nothing model
+exit 0
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2193:0 Model checking completed. No error has been found.
+>   Estimates of the probability that TLC did not check all reachable states
+>   because two distinct states had the same fingerprint:
+>   calculated (optimistic):  val = 1.6E-19
+> 2199:0 4 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+> 2268:0 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
+== tlc/cli/usage/aril_not_integer model
+exit 1
+> 1102:1 Error: An integer for aril required. But encountered abc
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/as_errors_not_a_number model
+exit 1
+> 1102:1 Error: For input string: "abc"
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/as_errors_unknown_code model
+exit 1
+> 1102:1 Error: unknown message code: 99999
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/checkpoint_negative model
+exit 1
+> 1102:1 Error: expect a nonnegative integer for -checkpoint option.
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/checkpoint_not_integer model
+exit 1
+> 1102:1 Error: An integer for checkpoint interval is required. But encountered abc
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/coverage_negative model
+exit 1
+> 1102:1 Error: expect a nonnegative integer for -coverage option.
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/coverage_not_integer model
+exit 1
+> 1102:1 Error: An integer for coverage report interval required. But encountered abc
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/depth_consumes_next_flag model
+exit 1
+> 1102:1 Error: An integer for trace length required. But encountered -config
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/depth_not_integer model
+exit 1
+> 1102:1 Error: An integer for trace length required. But encountered abc
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/dfid_negative model
+exit 1
+> 1102:1 Error: expect a nonnegative integer for -dfid option.
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/dfid_not_integer model
+exit 1
+> 1102:1 Error: expect a nonnegative integer for -dfid option. But encountered abc
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/double_dash_flag model
+exit 1
+> 1102:1 Error: unrecognized option: --deadlock
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/dump_class_not_found model
+exit 1
+> 1102:1 Trying to instantiate a custom IStateWriter implementation no.such.Writer.
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/dump_dot_invalid_path model
+exit 1
+> | Error: Unable to write to file no_such_directory/states.dot
+> 1102:1 Error: Given file name no_such_directory/states.dot for dumping states invalid.
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/dump_invalid_path model
+exit 1
+> | Error: Unable to write to file no_such_directory/states.dump
+> 1102:1 Error: Given file name no_such_directory/states.dump for dumping states invalid.
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/dump_trace_unknown_format model
+exit 1
+> 1102:1 Error: Unknown format xml given to -dumpTrace.
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/flag_is_case_sensitive model
+exit 1
+> 1102:1 Error: unrecognized option: -DEADLOCK
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/fp_negative model
+exit 1
+> 1102:1 Error: The number for -fp must be between 0 and 130 (inclusive).
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/fp_not_integer model
+exit 1
+> 1102:1 Error: A number for -fp is required. But encountered abc
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/fp_too_large model
+exit 1
+> 1102:1 Error: The number for -fp must be between 0 and 130 (inclusive).
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/fpbits_negative model
+exit 1
+> 1102:1 Error: Value in interval [0, 30] for fpbits required. But encountered -1
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/fpbits_not_integer model
+exit 1
+> 1102:1 Error: An integer for fpbits required. But encountered abc
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/fpbits_too_large model
+exit 1
+> 1102:1 Error: Value in interval [0, 30] for fpbits required. But encountered 31
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/fpmem_negative model
+exit 1
+> 1102:1 Error: An positive integer or a fraction for fpset memory size/percentage required. But encountered -0.5
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/fpmem_not_number model
+exit 1
+> 1102:1 Error: An positive integer or a fraction for fpset memory size/percentage required. But encountered abc
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/h_prints_usage model
+exit 1
+> | [1mNAME[0m
+> | 	TLC - provides model checking and simulation of TLA+ specifications - Version <build>
+> | [1mSYNOPSIS[0m
+> | 	[1mTLC[0m [[1m-h[0m] [[1m-cleanup[0m] [[1m-continue[0m] [[1m-deadlock[0m] [[1m-debug[0m] [[1m-difftrace[0m] [[1m-gzip[0m] [[1m-noGenerateSpecTE[0m] [[1m-nowarning[0m] [[1m-terse[0m] [[1m-tool[0m] [[1m-view[0m] [[1m-checkpoint[0m [3mminutes[0m] [[1m-config[0m [3mfile[0m] [[1m-coverage[0m [3mminutes[0m] [[1m-dfid[0m [3mnum[0m] [[1m-dump[0m [3mformat file[0m] [[1m-dumpTrace[0m [3mformat file[0m] [[1m-fp[0m [3mN[0m] [[1m-fpbits[0m [3mnum[0m] [[1m-fpmem[0m [3mnum[0m] [[1m-inv[0m [3mexpr[0m] [[1m-invlevel[0m [3mn[0m] [[1m-loadTrace[0m [3mformat file[0m] [[1m-maxSetSize[0m [3mnum[0m] [[1m-messagesAsErrors[0m [3mcodes[0m] [[1m-metadir[0m [3mpath[0m] [[1m-postCondition[0m [3mmod!oper[0m] [[1m-recover[0m [3mid[0m] [[1m-suppressMessages[0m [3mcodes[0m] [[1m-teSpecOutDir[0m [3msome-dir-name[0m] [[1m-userFile[0m [3mfile[0m] [[1m-workers[0m [3mnum[0m] [1m-debugger[0m [3mnosuspend[0m SPEC
+> | 	[1mTLC[0m [[1m-h[0m] [[1m-cleanup[0m] [[1m-continue[0m] [[1m-deadlock[0m] [[1m-debug[0m] [[1m-difftrace[0m] [[1m-gzip[0m] [[1m-noGenerateSpecTE[0m] [[1m-nowarning[0m] [[1m-terse[0m] [[1m-tool[0m] [[1m-aril[0m [3mnum[0m] [[1m-checkpoint[0m [3mminutes[0m] [[1m-config[0m [3mfile[0m] [[1m-coverage[0m [3mminutes[0m] [[1m-depth[0m [3mnum[0m] [[1m-dump[0m [3mformat file[0m] [[1m-dumpTrace[0m [3mformat file[0m] [[1m-fp[0m [3mN[0m] [[1m-fpbits[0m [3mnum[0m] [[1m-fpmem[0m [3mnum[0m] [[1m-inv[0m [3mexpr[0m] [[1m-invlevel[0m [3mn[0m] [[1m-loadTrace[0m [3mformat file[0m] [[1m-maxSetSize[0m [3mnum[0m] [[1m-messagesAsErrors[0m [3mcodes[0m] [[1m-metadir[0m [3mpath[0m] [[1m-postCondition[0m [3mmod!oper[0m] [[1m-recover[0m [3mid[0m] [[1m-seed[0m [3mnum[0m] [[1m-suppressMessages[0m [3mcodes[0m] [[1m-teSpecOutDir[0m [3msome-dir-name[0m] [[1m-userFile[0m [3mfile[0m] [[1m-workers[0m [3mnum[0m] [1m-debugger[0m [3mnosuspend[0m -simulate [file=X,num=Y] SPEC
+> | [1mDESCRIPTION[0m
+> | 	The model checker ([1mTLC[0m) provides the functionalities of model checking
+> | 	or simulation of TLA+ specifications. It may be invoked from the command
+> | 	line, or via the model checking functionality of the Toolbox.
+> | 	By default, [1mTLC[0m starts in the model checking mode using breadth-first
+> | 	approach for the state space exploration.
+> | 	A pretty-printed and in-depth description of [1mTLC[0m can be found at:
+> | 		    https://lamport.azurewebsites.net/tla/current-tools.pdf
+> | [1mOPTIONS[0m
+> | 	[1m-aril[0m [3mnum[0m
+> | 		adjust the seed for random simulation; defaults to 0
+> | 	[1m-checkpoint[0m [3mminutes[0m
+> | 		interval between check point; defaults to 30
+> | 	[1m-cleanup[0m
+> | 		clean up the states directory
+> | 	[1m-config[0m [3mfile[0m
+> | 		provide the configuration file; defaults to SPEC.cfg
+> | 	[1m-continue[0m
+> | 		continue running even when an invariant is violated; default
+> | 		behavior is to halt on first violation
+> | 	[1m-coverage[0m [3mminutes[0m
+> | 		interval between the collection of coverage information;
+> | 		if not specified, no coverage will be collected
+> | 	[1m-deadlock[0m
+> | 		if specified DO NOT CHECK FOR DEADLOCK. Setting the flag is
+> | 		the same as setting CHECK_DEADLOCK to FALSE in config
+> | 		file. When -deadlock is specified, config entry is
+> | 		ignored; default behavior is to check for deadlocks
+> | 	[1m-debug[0m
+> | 		print various debugging information - not for production use
+> | 	[1m-debugger[0m [3mnosuspend[0m
+> | 		run simulation or model-checking in debug mode such that TLC's
+> | 		state-space exploration can be temporarily halted and variables
+> | 		be inspected. The only debug front-end so far is the TLA+
+> | 		VSCode extension, which has to be downloaded and configured
+> | 		separately, though other front-ends could be implemeted via the
+> | 		debug-adapter-protocol.
+> | 		Specifying the optional parameter 'nosuspend' causes
+> | 		TLC to start state-space exploration without waiting for a
+> | 		debugger front-end to connect. Without 'nosuspend', TLC
+> | 		suspends state-space exploration before the first ASSUME is
+> | 		evaluated (but after constants are processed). With 'nohalt',
+> | 		TLC does not halt state-space exploration when an evaluation
+> | 		or runtime error is caught. Without 'nohalt', evaluation or
+> | 		runtime errors can be inspected in the debugger before TLC
+> | 		terminates. The optional parameter 'port=1274' makes the
+> | 		debugger listen on port 1274 instead of on the standard
+> | 		port 4712, and 'port=0' lets the debugger choose a port.
+> | 		Multiple optional parameters must be comma-separated.
+> | 		Specifying '-debugger' implies '-workers 1'.
+> | 	[1m-depth[0m [3mnum[0m
+> | 		specifies the depth of random simulation; defaults to 100
+> | 	[1m-dfid[0m [3mnum[0m
+> | 		run the model check in depth-first iterative deepening
+> | 		starting with an initial depth of 'num'
+> | 	[1m-difftrace[0m
+> | 		show only the differences between successive states when
+> | 		printing trace information; defaults to printing
+> | 		full state descriptions
+> | 	[1m-dump[0m [3mformat file[0m
+> | 		dump all states into the specified file.
+> | 		The format parameter can be omitted, or it can be a comma-separated
+> | 		list beginning with 'dot' that may also contain a subset of
+> | 		the items 'colorize', 'actionlabels', and 'constrained'. If format is
+> | 		omitted, TLC writes a list of all reachable states, described by TLA+
+> | 		formulas, on file. Otherwise, TLC writes the state graph in dot format,
+> | 		the input format of the GraphViz program for displaying graphs. 
+> | 		The parameter 'colorize' indicates that state transitions should be 
+> | 		colored according to the action generating the transition,  
+> | 		and 'actionlabels' indicates that they should be labeled with 
+> | 		the name of the action. The parameter 'constrained' causes TLC to include
+> | 		states in the dot file that are excluded from the model via a state or
+> | 		action constraint.
+> | 	[1m-dumpTrace[0m [3mformat file[0m
+> | 		in case of a property violation, formats the TLA+ error trace
+> | 		as the given format and dumps the output to the specified
+> | 		file.  The file is relative to the same directory as the
+> | 		main spec. The formats are "json", "tlc", "tla",
+> | 		"tlcplain", "tlcTESpec", "tlcaction", "dot", and "cbor".
+> | 		All but "json" and "tlc" require the CommunityModules
+> | 		(https://github.com/tlaplus/CommunityModules) on the
+> | 		classpath.  To dump to multiple formats, the -dumpTrace
+> | 		parameter may appear multiple times.
+> | 		The git commits 1eb815620 and 386eaa19f show that adding new
+> | 		formats is easy.
+> | 	[1m-fp[0m [3mN[0m
+> | 		use the Nth irreducible polynomial from the list stored
+> | 		in the class FP64
+> | 	[1m-fpbits[0m [3mnum[0m
+> | 		the number of MSB used by MultiFPSet to create nested
+> | 		FPSets; defaults to 1
+> | 	[1m-fpmem[0m [3mnum[0m
+> | 		a value in (0.0,1.0) representing the ratio of total
+> | 		physical memory to devote to storing the fingerprints
+> | 		of found states; defaults to 0.25
+> | 	[1m-gzip[0m
+> | 		control if gzip is applied to value input/output streams;
+> | 		defaults to 'off'
+> | 	[1m-h[0m
+> | 		display these help instructions
+> | 	[1m-inv[0m [3mexpr[0m
+> | 		evaluate the given (state-level) TLA+ formula expr as an invariant
+> | 	[1m-invlevel[0m [3mn[0m
+> | 		with n \in Nat, evaluate the invariant TLCGet("level") < n,
+> | 		where TLCGet("level") represents the distance of the current
+> | 		state to some initial state. In other words, TLC will print the
+> | 		first trace it encounters with length n. After that, TLC will
+> | 		stop, unless the '-continue' parameter is specified.
+> | 	[1m-loadTrace[0m [3mformat file[0m
+> | 		load a trace from the specified file in the given format
+> | 		to use as a constraint. The file is relative to the same
+> | 		directory as the main spec. At the time of writing, TLC
+> | 		supports the "tlc" and the "json" formats.
+> | 		Note: -loadTrace is not supported in simulation mode.
+> | 	[1m-maxSetSize[0m [3mnum[0m
+> | 		the size of the largest set which TLC will enumerate; defaults
+> | 		to 1000000 (10^6)
+> | 	[1m-messagesAsErrors[0m [3mcodes[0m
+> | 		treat specific messages as errors; comma-separated list of
+> | 		message codes
+> | 		SANY message codes can be found in https://github.com/tlaplus/tlaplus/blob/master/tlatools/org.lamport.tlatools/src/tla2sany/semantic/ErrorCode.java#L38
+> | 		TLC message codes can be found in https://github.com/tlaplus/tlaplus/blob/master/tlatools/org.lamport.tlatools/src/tlc2/output/EC.java#L19
+> | 	[1m-metadir[0m [3mpath[0m
+> | 		specify the directory in which to store metadata; defaults to
+> | 		SPEC-directory/states if not specified
+> | 	[1m-noGenerateSpecTE[0m
+> | 		Whether to skip generating a trace exploration (TE) spec in
+> | 		the event of TLC finding a state or behavior that does
+> | 		not satisfy the invariants; TLC's default behavior is to
+> | 		generate this spec.
+> | 	[1m-nowarning[0m
+> | 		disable all warnings; defaults to reporting warnings
+> | 	[1m-postCondition[0m [3mmod!oper[0m
+> | 		evaluate the given (constant-level) operator oper in the TLA+
+> | 		module mod at the end of model-checking.
+> | 	[1m-recover[0m [3mid[0m
+> | 		recover from the checkpoint with the specified id
+> | 	[1m-seed[0m [3mnum[0m
+> | 		provide the seed for random simulation; defaults to a
+> | 		random long pulled from a pseudo-RNG
+> | 	[1m-simulate[0m
+> | 		run in simulation mode; optional parameters may be specified
+> | 		comma delimited: 'num=X' where X is the maximum number of
+> | 		total traces to generate and/or 'file=Y' where Y is the
+> | 		absolute-pathed prefix for trace file modules to be written
+> | 		by the simulation workers; for example Y='/a/b/c/tr' would
+> | 		produce, e.g, '/a/b/c/tr_1_15'
+> | 	[1m-suppressMessages[0m [3mcodes[0m
+> | 		suppress specific messages; comma-separated list of
+> | 		message codes; cannot be combined with -nowarning
+> | 		SANY message codes can be found in https://github.com/tlaplus/tlaplus/blob/master/tlatools/org.lamport.tlatools/src/tla2sany/semantic/ErrorCode.java#L38
+> | 		TLC message codes can be found in https://github.com/tlaplus/tlaplus/blob/master/tlatools/org.lamport.tlatools/src/tlc2/output/EC.java#L19
+> | 	[1m-teSpecOutDir[0m [3msome-dir-name[0m
+> | 		Directory to which to output the TE spec if TLC generates
+> | 		an error trace. Can be a relative (to root spec dir)
+> | 		or absolute path. By default the TE spec is output
+> | 		to the same directory as the main spec.
+> | 	[1m-terse[0m
+> | 		do not expand values in Print statements; defaults to
+> | 		expanding values
+> | 	[1m-tool[0m
+> | 		run in 'tool' mode, surrounding output with message codes;
+> | 		if '-generateSpecTE' is specified, this is enabled
+> | 		automatically
+> | 	[1m-userFile[0m [3mfile[0m
+> | 		an absolute path to a file in which to log user output (for
+> | 		example, that which is produced by Print)
+> | 	[1m-view[0m
+> | 		apply VIEW (if provided) when printing out states
+> | 	[1m-workers[0m [3mnum[0m
+> | 		the number of TLC worker threads; defaults to 1. Use 'auto'
+> | 		to automatically select the number of threads based on the
+> | 		number of available cores.
+> | [1mTIPS[0m
+> | 	When using the  '-generateSpecTE' you can version the generated specification by doing:
+> | 		./tla2tools.jar -generateSpecTE MySpec.tla && NAME="SpecTE-$(date +%s)" && sed -e "s/MODULE SpecTE/MODULE $NAME/g" SpecTE.tla > $NAME.tla
+> | 	If, while checking a SpecTE created via '-generateSpecTE', you get an error message concerning
+> | 	CONSTANT declaration and you've previous used 'integers' as model values, rename your
+> | 	model values to start with a non-numeral and rerun the model check to generate a new SpecTE.
+> | 	If, while checking a SpecTE created via '-generateSpecTE', you get a warning concerning
+> | 	duplicate operator definitions, this is likely due to the 'monolith' specification
+> | 	creation. Try re-running TLC adding the 'nomonolith' option to the '-generateSpecTE'
+> | 	parameter.
+> | 	When using more than one worker, the reported depth might differ across runs. For small models, use a single worker. For large models, the diameter will almost always appear deterministic.
+== tlc/cli/usage/help_prints_usage model
+exit 1
+> | [1mNAME[0m
+> | 	TLC - provides model checking and simulation of TLA+ specifications - Version <build>
+> | [1mSYNOPSIS[0m
+> | 	[1mTLC[0m [[1m-h[0m] [[1m-cleanup[0m] [[1m-continue[0m] [[1m-deadlock[0m] [[1m-debug[0m] [[1m-difftrace[0m] [[1m-gzip[0m] [[1m-noGenerateSpecTE[0m] [[1m-nowarning[0m] [[1m-terse[0m] [[1m-tool[0m] [[1m-view[0m] [[1m-checkpoint[0m [3mminutes[0m] [[1m-config[0m [3mfile[0m] [[1m-coverage[0m [3mminutes[0m] [[1m-dfid[0m [3mnum[0m] [[1m-dump[0m [3mformat file[0m] [[1m-dumpTrace[0m [3mformat file[0m] [[1m-fp[0m [3mN[0m] [[1m-fpbits[0m [3mnum[0m] [[1m-fpmem[0m [3mnum[0m] [[1m-inv[0m [3mexpr[0m] [[1m-invlevel[0m [3mn[0m] [[1m-loadTrace[0m [3mformat file[0m] [[1m-maxSetSize[0m [3mnum[0m] [[1m-messagesAsErrors[0m [3mcodes[0m] [[1m-metadir[0m [3mpath[0m] [[1m-postCondition[0m [3mmod!oper[0m] [[1m-recover[0m [3mid[0m] [[1m-suppressMessages[0m [3mcodes[0m] [[1m-teSpecOutDir[0m [3msome-dir-name[0m] [[1m-userFile[0m [3mfile[0m] [[1m-workers[0m [3mnum[0m] [1m-debugger[0m [3mnosuspend[0m SPEC
+> | 	[1mTLC[0m [[1m-h[0m] [[1m-cleanup[0m] [[1m-continue[0m] [[1m-deadlock[0m] [[1m-debug[0m] [[1m-difftrace[0m] [[1m-gzip[0m] [[1m-noGenerateSpecTE[0m] [[1m-nowarning[0m] [[1m-terse[0m] [[1m-tool[0m] [[1m-aril[0m [3mnum[0m] [[1m-checkpoint[0m [3mminutes[0m] [[1m-config[0m [3mfile[0m] [[1m-coverage[0m [3mminutes[0m] [[1m-depth[0m [3mnum[0m] [[1m-dump[0m [3mformat file[0m] [[1m-dumpTrace[0m [3mformat file[0m] [[1m-fp[0m [3mN[0m] [[1m-fpbits[0m [3mnum[0m] [[1m-fpmem[0m [3mnum[0m] [[1m-inv[0m [3mexpr[0m] [[1m-invlevel[0m [3mn[0m] [[1m-loadTrace[0m [3mformat file[0m] [[1m-maxSetSize[0m [3mnum[0m] [[1m-messagesAsErrors[0m [3mcodes[0m] [[1m-metadir[0m [3mpath[0m] [[1m-postCondition[0m [3mmod!oper[0m] [[1m-recover[0m [3mid[0m] [[1m-seed[0m [3mnum[0m] [[1m-suppressMessages[0m [3mcodes[0m] [[1m-teSpecOutDir[0m [3msome-dir-name[0m] [[1m-userFile[0m [3mfile[0m] [[1m-workers[0m [3mnum[0m] [1m-debugger[0m [3mnosuspend[0m -simulate [file=X,num=Y] SPEC
+> | [1mDESCRIPTION[0m
+> | 	The model checker ([1mTLC[0m) provides the functionalities of model checking
+> | 	or simulation of TLA+ specifications. It may be invoked from the command
+> | 	line, or via the model checking functionality of the Toolbox.
+> | 	By default, [1mTLC[0m starts in the model checking mode using breadth-first
+> | 	approach for the state space exploration.
+> | 	A pretty-printed and in-depth description of [1mTLC[0m can be found at:
+> | 		    https://lamport.azurewebsites.net/tla/current-tools.pdf
+> | [1mOPTIONS[0m
+> | 	[1m-aril[0m [3mnum[0m
+> | 		adjust the seed for random simulation; defaults to 0
+> | 	[1m-checkpoint[0m [3mminutes[0m
+> | 		interval between check point; defaults to 30
+> | 	[1m-cleanup[0m
+> | 		clean up the states directory
+> | 	[1m-config[0m [3mfile[0m
+> | 		provide the configuration file; defaults to SPEC.cfg
+> | 	[1m-continue[0m
+> | 		continue running even when an invariant is violated; default
+> | 		behavior is to halt on first violation
+> | 	[1m-coverage[0m [3mminutes[0m
+> | 		interval between the collection of coverage information;
+> | 		if not specified, no coverage will be collected
+> | 	[1m-deadlock[0m
+> | 		if specified DO NOT CHECK FOR DEADLOCK. Setting the flag is
+> | 		the same as setting CHECK_DEADLOCK to FALSE in config
+> | 		file. When -deadlock is specified, config entry is
+> | 		ignored; default behavior is to check for deadlocks
+> | 	[1m-debug[0m
+> | 		print various debugging information - not for production use
+> | 	[1m-debugger[0m [3mnosuspend[0m
+> | 		run simulation or model-checking in debug mode such that TLC's
+> | 		state-space exploration can be temporarily halted and variables
+> | 		be inspected. The only debug front-end so far is the TLA+
+> | 		VSCode extension, which has to be downloaded and configured
+> | 		separately, though other front-ends could be implemeted via the
+> | 		debug-adapter-protocol.
+> | 		Specifying the optional parameter 'nosuspend' causes
+> | 		TLC to start state-space exploration without waiting for a
+> | 		debugger front-end to connect. Without 'nosuspend', TLC
+> | 		suspends state-space exploration before the first ASSUME is
+> | 		evaluated (but after constants are processed). With 'nohalt',
+> | 		TLC does not halt state-space exploration when an evaluation
+> | 		or runtime error is caught. Without 'nohalt', evaluation or
+> | 		runtime errors can be inspected in the debugger before TLC
+> | 		terminates. The optional parameter 'port=1274' makes the
+> | 		debugger listen on port 1274 instead of on the standard
+> | 		port 4712, and 'port=0' lets the debugger choose a port.
+> | 		Multiple optional parameters must be comma-separated.
+> | 		Specifying '-debugger' implies '-workers 1'.
+> | 	[1m-depth[0m [3mnum[0m
+> | 		specifies the depth of random simulation; defaults to 100
+> | 	[1m-dfid[0m [3mnum[0m
+> | 		run the model check in depth-first iterative deepening
+> | 		starting with an initial depth of 'num'
+> | 	[1m-difftrace[0m
+> | 		show only the differences between successive states when
+> | 		printing trace information; defaults to printing
+> | 		full state descriptions
+> | 	[1m-dump[0m [3mformat file[0m
+> | 		dump all states into the specified file.
+> | 		The format parameter can be omitted, or it can be a comma-separated
+> | 		list beginning with 'dot' that may also contain a subset of
+> | 		the items 'colorize', 'actionlabels', and 'constrained'. If format is
+> | 		omitted, TLC writes a list of all reachable states, described by TLA+
+> | 		formulas, on file. Otherwise, TLC writes the state graph in dot format,
+> | 		the input format of the GraphViz program for displaying graphs. 
+> | 		The parameter 'colorize' indicates that state transitions should be 
+> | 		colored according to the action generating the transition,  
+> | 		and 'actionlabels' indicates that they should be labeled with 
+> | 		the name of the action. The parameter 'constrained' causes TLC to include
+> | 		states in the dot file that are excluded from the model via a state or
+> | 		action constraint.
+> | 	[1m-dumpTrace[0m [3mformat file[0m
+> | 		in case of a property violation, formats the TLA+ error trace
+> | 		as the given format and dumps the output to the specified
+> | 		file.  The file is relative to the same directory as the
+> | 		main spec. The formats are "json", "tlc", "tla",
+> | 		"tlcplain", "tlcTESpec", "tlcaction", "dot", and "cbor".
+> | 		All but "json" and "tlc" require the CommunityModules
+> | 		(https://github.com/tlaplus/CommunityModules) on the
+> | 		classpath.  To dump to multiple formats, the -dumpTrace
+> | 		parameter may appear multiple times.
+> | 		The git commits 1eb815620 and 386eaa19f show that adding new
+> | 		formats is easy.
+> | 	[1m-fp[0m [3mN[0m
+> | 		use the Nth irreducible polynomial from the list stored
+> | 		in the class FP64
+> | 	[1m-fpbits[0m [3mnum[0m
+> | 		the number of MSB used by MultiFPSet to create nested
+> | 		FPSets; defaults to 1
+> | 	[1m-fpmem[0m [3mnum[0m
+> | 		a value in (0.0,1.0) representing the ratio of total
+> | 		physical memory to devote to storing the fingerprints
+> | 		of found states; defaults to 0.25
+> | 	[1m-gzip[0m
+> | 		control if gzip is applied to value input/output streams;
+> | 		defaults to 'off'
+> | 	[1m-h[0m
+> | 		display these help instructions
+> | 	[1m-inv[0m [3mexpr[0m
+> | 		evaluate the given (state-level) TLA+ formula expr as an invariant
+> | 	[1m-invlevel[0m [3mn[0m
+> | 		with n \in Nat, evaluate the invariant TLCGet("level") < n,
+> | 		where TLCGet("level") represents the distance of the current
+> | 		state to some initial state. In other words, TLC will print the
+> | 		first trace it encounters with length n. After that, TLC will
+> | 		stop, unless the '-continue' parameter is specified.
+> | 	[1m-loadTrace[0m [3mformat file[0m
+> | 		load a trace from the specified file in the given format
+> | 		to use as a constraint. The file is relative to the same
+> | 		directory as the main spec. At the time of writing, TLC
+> | 		supports the "tlc" and the "json" formats.
+> | 		Note: -loadTrace is not supported in simulation mode.
+> | 	[1m-maxSetSize[0m [3mnum[0m
+> | 		the size of the largest set which TLC will enumerate; defaults
+> | 		to 1000000 (10^6)
+> | 	[1m-messagesAsErrors[0m [3mcodes[0m
+> | 		treat specific messages as errors; comma-separated list of
+> | 		message codes
+> | 		SANY message codes can be found in https://github.com/tlaplus/tlaplus/blob/master/tlatools/org.lamport.tlatools/src/tla2sany/semantic/ErrorCode.java#L38
+> | 		TLC message codes can be found in https://github.com/tlaplus/tlaplus/blob/master/tlatools/org.lamport.tlatools/src/tlc2/output/EC.java#L19
+> | 	[1m-metadir[0m [3mpath[0m
+> | 		specify the directory in which to store metadata; defaults to
+> | 		SPEC-directory/states if not specified
+> | 	[1m-noGenerateSpecTE[0m
+> | 		Whether to skip generating a trace exploration (TE) spec in
+> | 		the event of TLC finding a state or behavior that does
+> | 		not satisfy the invariants; TLC's default behavior is to
+> | 		generate this spec.
+> | 	[1m-nowarning[0m
+> | 		disable all warnings; defaults to reporting warnings
+> | 	[1m-postCondition[0m [3mmod!oper[0m
+> | 		evaluate the given (constant-level) operator oper in the TLA+
+> | 		module mod at the end of model-checking.
+> | 	[1m-recover[0m [3mid[0m
+> | 		recover from the checkpoint with the specified id
+> | 	[1m-seed[0m [3mnum[0m
+> | 		provide the seed for random simulation; defaults to a
+> | 		random long pulled from a pseudo-RNG
+> | 	[1m-simulate[0m
+> | 		run in simulation mode; optional parameters may be specified
+> | 		comma delimited: 'num=X' where X is the maximum number of
+> | 		total traces to generate and/or 'file=Y' where Y is the
+> | 		absolute-pathed prefix for trace file modules to be written
+> | 		by the simulation workers; for example Y='/a/b/c/tr' would
+> | 		produce, e.g, '/a/b/c/tr_1_15'
+> | 	[1m-suppressMessages[0m [3mcodes[0m
+> | 		suppress specific messages; comma-separated list of
+> | 		message codes; cannot be combined with -nowarning
+> | 		SANY message codes can be found in https://github.com/tlaplus/tlaplus/blob/master/tlatools/org.lamport.tlatools/src/tla2sany/semantic/ErrorCode.java#L38
+> | 		TLC message codes can be found in https://github.com/tlaplus/tlaplus/blob/master/tlatools/org.lamport.tlatools/src/tlc2/output/EC.java#L19
+> | 	[1m-teSpecOutDir[0m [3msome-dir-name[0m
+> | 		Directory to which to output the TE spec if TLC generates
+> | 		an error trace. Can be a relative (to root spec dir)
+> | 		or absolute path. By default the TE spec is output
+> | 		to the same directory as the main spec.
+> | 	[1m-terse[0m
+> | 		do not expand values in Print statements; defaults to
+> | 		expanding values
+> | 	[1m-tool[0m
+> | 		run in 'tool' mode, surrounding output with message codes;
+> | 		if '-generateSpecTE' is specified, this is enabled
+> | 		automatically
+> | 	[1m-userFile[0m [3mfile[0m
+> | 		an absolute path to a file in which to log user output (for
+> | 		example, that which is produced by Print)
+> | 	[1m-view[0m
+> | 		apply VIEW (if provided) when printing out states
+> | 	[1m-workers[0m [3mnum[0m
+> | 		the number of TLC worker threads; defaults to 1. Use 'auto'
+> | 		to automatically select the number of threads based on the
+> | 		number of available cores.
+> | [1mTIPS[0m
+> | 	When using the  '-generateSpecTE' you can version the generated specification by doing:
+> | 		./tla2tools.jar -generateSpecTE MySpec.tla && NAME="SpecTE-$(date +%s)" && sed -e "s/MODULE SpecTE/MODULE $NAME/g" SpecTE.tla > $NAME.tla
+> | 	If, while checking a SpecTE created via '-generateSpecTE', you get an error message concerning
+> | 	CONSTANT declaration and you've previous used 'integers' as model values, rename your
+> | 	model values to start with a non-numeral and rerun the model check to generate a new SpecTE.
+> | 	If, while checking a SpecTE created via '-generateSpecTE', you get a warning concerning
+> | 	duplicate operator definitions, this is likely due to the 'monolith' specification
+> | 	creation. Try re-running TLC adding the 'nomonolith' option to the '-generateSpecTE'
+> | 	parameter.
+> | 	When using more than one worker, the reported depth might differ across runs. For small models, use a single worker. For large models, the diameter will almost always appear deterministic.
+== tlc/cli/usage/invlevel_not_integer model
+exit 1
+> 1102:1 Error: An integer for -invlevel required. But encountered abc
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/load_trace_unknown_format model
+exit 1
+> 1102:1 Error: Unknown format xml given to -loadTrace.
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/max_set_size_negative model
+exit 1
+> 1102:1 Error: Value in interval [0, 2147483647] for maxSetSize required. But encountered -1
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/max_set_size_not_integer model
+exit 1
+> 1102:1 Error: An integer for maxSetSize required. But encountered abc
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/max_set_size_too_big model
+exit 1
+> 1102:1 Error: An integer for maxSetSize required. But encountered 2147483648
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/max_set_size_zero model
+exit 1
+> 1102:1 Error: Value in interval [0, 2147483647] for maxSetSize required. But encountered 0
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/missing_module_consumed_by_flag model
+exit 1
+> 1102:1 Error: Missing input TLA+ module.
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/nowarning_with_suppress model
+exit 1
+> 1102:1 Error: -nowarning already suppresses all warnings, making -suppressMessages redundant. Remove -nowarning to suppress only the specified messages, or remove -suppressMessages to suppress all warnings.
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/post_condition_dot_in_module model
+exit 1
+> 1102:1 Module name for postCondition must not contain a dot. Encountered: a.b
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/post_condition_dot_in_operator model
+exit 1
+> 1102:1 Operator name for postCondition must not contain a dot. Encountered: a.b
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/post_condition_empty_module model
+exit 1
+> 1102:1 Module name for postCondition required. Encountered: !Op
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/post_condition_no_bang model
+exit 1
+> 1102:1 Module!Operator for postCondition required. Encountered: Foo
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/post_condition_trailing_bang model
+exit 1
+> 1102:1 Module!Operator for postCondition must be of the form module!operator. Encountered: Mod!
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/post_condition_two_bangs model
+exit 1
+> 1102:1 Module!Operator for postCondition must be of the form module!operator. Encountered: A!B!C
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/seed_not_integer model
+exit 1
+> 1102:1 Error: An integer for seed required. But encountered abc
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/seed_too_long model
+exit 1
+> 1102:1 Error: An integer for seed required. But encountered 9223372036854775808
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/simulate_file_without_num model
+exit 1
+> 1102:1 Error: You need to specify a 'num' argument when using the 'file' argument, for example: '"num=5,file=test.txt"'.
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/single_dash model
+exit 1
+> 1102:1 Error: unrecognized option: -
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/suppress_and_as_errors_overlap model
+exit 1
+> 1102:1 Error: The following codes were set to both -suppressMessages and -messagesAsErrors: [2149]
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/suppress_and_as_errors_overlap_sany model
+exit 1
+> 1102:1 Error: The following codes were set to both -suppressMessages and -messagesAsErrors: [EXTENDED_MODULES_SYMBOL_UNIFICATION_AMBIGUITY]
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/suppress_empty_item model
+exit 1
+> 1102:1 Error: For input string: ""
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/suppress_not_a_number model
+exit 1
+> 1102:1 Error: For input string: "abc"
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/suppress_sany_error_code model
+exit 1
+> 1102:1 Error: code 4200 is an error and cannot be suppressed.
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/suppress_then_nowarning model
+exit 1
+> 1102:1 Error: -nowarning already suppresses all warnings, making -suppressMessages redundant. Remove -nowarning to suppress only the specified messages, or remove -suppressMessages to suppress all warnings.
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/suppress_unknown_code model
+exit 1
+> 1102:1 Error: unknown message code: 99999
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/two_input_files model
+exit 1
+> 1102:1 Error: more than one input files: other_spec and two_input_files.tla
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/unrecognized_option model
+exit 1
+> 1102:1 Error: unrecognized option: -nope
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/user_file_invalid model
+exit 1
+> 1102:1 Error: Failed to create user output log file.
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/workers_negative model
+exit 1
+> 1102:1 Error: at least one worker required.
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/workers_not_integer model
+exit 1
+> 1102:1 Error: worker number or 'auto' required. But encountered abc
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/usage/workers_zero model
+exit 1
+> 1102:1 Error: at least one worker required.
+> Usage: java tlc2.TLC [-help] [-option] inputfile
+== tlc/cli/view/flag_prints_view model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> 10
+> 2217:4 2: <Next line 17, col 9 to line 17, col 24 of module flag_prints_view>
+> 11
+> 2217:4 3: <Next line 17, col 9 to line 17, col 24 of module flag_prints_view>
+> 12
+> 2199:0 3 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+== tlc/cli/view/flag_without_view_definition model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 16, col 9 to line 16, col 24 of module flag_without_view_definition>
+> x = 1
+> 2217:4 3: <Next line 16, col 9 to line 16, col 24 of module flag_without_view_definition>
+> x = 2
+> 2199:0 3 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
+== tlc/cli/view/without_flag_trace_shows_state model
+exit 12
+> 2190:0 Finished computing initial states: 1 distinct state generated at <date>.
+> 2110:1 Invariant Inv is violated.
+> 2121:1 The behavior up to this point is:
+> 2217:4 1: <Initial predicate>
+> x = 0
+> 2217:4 2: <Next line 15, col 9 to line 15, col 24 of module without_flag_trace_shows_state>
+> x = 1
+> 2217:4 3: <Next line 15, col 9 to line 15, col 24 of module without_flag_trace_shows_state>
+> x = 2
+> 2199:0 3 states generated, 3 distinct states found, 0 states left on queue.
+> 2194:0 The depth of the complete state graph search is 3.
