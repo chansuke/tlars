@@ -52,6 +52,48 @@ pub struct State {
     /// the only reader, and like `level` it takes no part in equality, fingerprints or
     /// printing.
     uid: Option<TraceUid>,
+    /// `TLCStateMutExt.action` and `predecessor`, which only the simulator's states carry
+    /// (`Tool.java:216-222`). `None` is TLC's plain `TLCStateMut`. Neither takes part in
+    /// equality, fingerprints or printing.
+    ext: Option<Arc<StateExt>>,
+}
+
+/// What a simulated state knows about how it was reached.
+pub struct StateExt {
+    /// `TLCState.getAction()`.
+    pub action: StepAction,
+    /// `TLCState.getPredecessor()`: `None` for an initial state.
+    pub predecessor: Option<State>,
+}
+
+/// A behaviour can be long (`-depth -1` runs until a deadlock), so the chain of
+/// predecessors is unlinked one state at a time rather than by recursive drops.
+impl Drop for StateExt {
+    fn drop(&mut self) {
+        let mut next = self.predecessor.take();
+        while let Some(mut state) = next {
+            next = state.ext.take().and_then(|ext| Arc::try_unwrap(ext).ok()).and_then(|mut ext| ext.predecessor.take());
+        }
+    }
+}
+
+/// A next-state action, by its position in split order. It lives here, below the actions
+/// themselves, because a simulated state records the action that produced it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ActionId(pub(crate) u32);
+
+impl ActionId {
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+/// The `Action` a simulated state carries: an initial predicate (an index into the init
+/// predicates, `Tool.getInitStateSpec()`) or a next-state action.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum StepAction {
+    Init(usize),
+    Next(ActionId),
 }
 
 /// The position of a state's record in the trace store, as `TLCState.uid` holds it. The
@@ -91,11 +133,18 @@ impl State {
     pub(crate) fn values(&self) -> &[Value] {
         &self.values
     }
+    /// `setAction(action).setPredecessor(predecessor)` on a `TLCStateMutExt`.
+    pub fn set_ext(&mut self, action: StepAction, predecessor: Option<State>) {
+        self.ext = Some(Arc::new(StateExt { action, predecessor }));
+    }
+    pub fn ext(&self) -> Option<&StateExt> {
+        self.ext.as_deref()
+    }
     /// `new TLCStateMut(vals)`: the state a symmetry permutation produced, which
     /// `fingerPrint` evaluates the VIEW against (`TLCStateMut.java:265-268`). The private
     /// constructor leaves `level` at `INIT_LEVEL` (`TLCState.java:38`).
     pub(crate) fn of_values(values: Vec<Value>) -> State {
-        State { values: values.into(), level: INIT_LEVEL, uid: None }
+        State { values: values.into(), level: INIT_LEVEL, uid: None, ext: None }
     }
     pub(crate) fn snapshot(&self) -> Snapshot {
         Snapshot { values: SnapValues::Full(self.values.clone()), fun: None }
@@ -144,7 +193,12 @@ impl PartialState {
         if !self.all_assigned() {
             return None;
         }
-        Some(State { values: self.slots.iter().map(|v| v.clone().expect("all assigned")).collect(), level: self.level, uid: None })
+        Some(State {
+            values: self.slots.iter().map(|v| v.clone().expect("all assigned")).collect(),
+            level: self.level,
+            uid: None,
+            ext: None,
+        })
     }
     pub(crate) fn snapshot(&self) -> Snapshot {
         Snapshot { values: SnapValues::Slots(self.slots.clone()), fun: None }

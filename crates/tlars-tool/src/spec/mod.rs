@@ -152,6 +152,7 @@ pub fn build_tool(input: ToolInput<'_>) -> Result<Tool, SpecError> {
         set_properties: tlars_java::sync::Mutex::new(Vec::new()),
         stdin: tlars_java::sync::Mutex::new(stdin),
         main_checker: std::sync::OnceLock::new(),
+        simulator: std::sync::OnceLock::new(),
     };
     let mut defns = defns;
     // `SpecProcessor.snapshot`, taken before `processConstantDefns` and reached through
@@ -1643,7 +1644,12 @@ fn config_postconditions(config: &ModelConfig, tool: &Tool, defns: &Defns, out: 
     let graph = tool.graph.clone();
     let mut checks = Vec::new();
     for name in &config.postconditions {
-        let fail = |ec: Ec| Some(EvalError::runtime(ec, out.text(ec, &["post condition", name])));
+        // `Assert.fail(ec, new String[] { "post condition", name })`: the exception keeps its
+        // parameters, which `printTLCRuntimeException` prints them from.
+        let fail = |ec: Ec| {
+            let params = ["post condition", name.as_str()];
+            Some(EvalError::runtime_with_params(ec, out.text(ec, &params), params.iter().map(|p| p.to_string()).collect()))
+        };
         match defn_of(defns, &graph, name) {
             None => return (Box::new([]), fail(Ec::TLC_CONFIG_SPECIFIED_NOT_DEFINED)),
             Some(OpBinding::Replaced(d)) => {

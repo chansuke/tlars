@@ -9,8 +9,21 @@ pub enum LnCheck {
     Off,
 }
 
+/// How the states are explored, which decides what `TLCGet` reads and how
+/// `RandomElement` draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunMode {
+    /// Breadth-first search: `TLCGlobals.mainChecker` is a `ModelChecker`.
+    ModelCheck,
+    /// Depth-first iterative deepening: a `DFIDModelChecker`.
+    Dfid,
+    /// `-simulate`, or `-generate` (`Tool.probabilistic`).
+    Simulate { generate: bool },
+}
+
 #[derive(Clone, Debug)]
 pub struct TlcGlobals {
+    pub run_mode: RunMode,
     pub tool_mode: bool,
     pub workers: usize,
     pub check_deadlock: bool,

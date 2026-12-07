@@ -17,7 +17,6 @@ mod liveness;
 mod print;
 mod queue;
 mod session;
-#[expect(dead_code, unused_variables, reason = "M5: the -simulate checker is a stub")]
 mod simulate;
 mod trace;
 

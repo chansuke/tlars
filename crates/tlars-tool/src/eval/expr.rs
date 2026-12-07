@@ -978,6 +978,19 @@ impl<'t> Ev<'t> {
         s1: StateRef<'_>,
         control: EvalControl,
     ) -> EvalResult<Contexts> {
+        self.contexts_ordered(bound, c, s0, s1, control, EnumOrder::Normalized)
+    }
+
+    /// `contexts(ordering, ..)`: each bound set enumerated in `order`.
+    pub(crate) fn contexts_ordered(
+        &mut self,
+        bound: &BoundSymbols,
+        c: &Ctx,
+        s0: StateRef<'_>,
+        s1: StateRef<'_>,
+        control: EvalControl,
+        order: EnumOrder,
+    ) -> EvalResult<Contexts> {
         let graph = &self.tool().graph;
         let mut vars = Vec::new();
         for list in bound.lists.iter() {
@@ -985,7 +998,7 @@ impl<'t> Ev<'t> {
             // One enumeration per bound variable, and a `<<x, y>> \in S` list takes one.
             let repeats = if list.tuple { 1 } else { list.vars.len() };
             for i in 0..repeats {
-                match set.elements(self, EnumOrder::Normalized)? {
+                match set.elements(self, order)? {
                     Some(e) => {
                         let bound = if list.tuple { Bound::Tuple(list.vars.clone()) } else { Bound::Var(list.vars[i]) };
                         vars.push((bound, e));

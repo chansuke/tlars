@@ -153,8 +153,10 @@ fn get_trace_impl(ev: &mut Ev<'_>, s0: StateRef<'_>) -> EvalResult<Value> {
         let message = ev.out().text(Ec::GENERAL, &[&what]);
         return Err(EvalError::runtime(Ec::GENERAL, message));
     }
-    // `TLCGlobals.simulator != null` hands back the behaviour the simulator is on; tlars has
-    // no simulator before M5, so that branch is never taken (`simulate::simulate`).
+    // `TLCGlobals.simulator != null`: the behaviour the simulator is on.
+    if ev.tool().simulator().is_some() {
+        return simulated_trace(ev, s0);
+    }
     // `s0.isInitial()`: nothing precedes it.
     if s0.level() == crate::state::INIT_LEVEL {
         let record = ev.trace_record(s0)?;
@@ -201,6 +203,55 @@ fn get_trace_impl(ev: &mut Ev<'_>, s0: StateRef<'_>) -> EvalResult<Value> {
             Ok(Value::tuple(records))
         }
     }
+}
+
+/// `simulator.getTrace(s0)` as `TLCExt!Trace` reads it (`TLCExt.java:231-243`): the
+/// behaviour that ends in `s0`, a state equal to the one before it left out
+/// (`SimulationWorker.getTrace`), each state as `new RecordValue(state, state.getAction())`,
+/// whose first field `_action` holds the action's record.
+fn simulated_trace(ev: &mut Ev<'_>, s0: StateRef<'_>) -> EvalResult<Value> {
+    let StateRef::Full(last) = s0 else {
+        return Err(EvalError::unimplemented("TLCExt!Trace under the simulator over a state that is not complete (M5)".into()));
+    };
+    let mut states: Vec<crate::state::State> = Vec::new();
+    let mut at = Some(last.clone());
+    while let Some(state) = at {
+        let predecessor = state.ext().and_then(|e| e.predecessor.clone());
+        if let Some(p) = &predecessor
+            && ev.states_equal_or_false(&state, p)
+        {
+            at = predecessor;
+            continue;
+        }
+        states.push(state);
+        at = predecessor;
+    }
+    states.reverse();
+    let interner = ev.tool().graph().interner().clone();
+    interner.ensure(tlars_sany::JavaClass::RecordValue);
+    let mut records = Vec::with_capacity(states.len());
+    for state in &states {
+        let Some(action) = state.ext().map(|e| e.action) else {
+            return Err(EvalError::unimplemented("TLCExt!Trace under the simulator over a state with no action (M5)".into()));
+        };
+        let tool = ev.tool();
+        let action = match action {
+            crate::state::StepAction::Next(id) => super::tlc_get_set::action_value(ev, tool.action(id))?,
+            crate::state::StepAction::Init(i) => super::tlc_get_set::action_value(ev, &tool.init_actions()[i])?,
+        };
+        let var_count = tool.var_count();
+        let mut names = Vec::with_capacity(var_count + 1);
+        let mut values = Vec::with_capacity(var_count + 1);
+        names.push(interner.intern("_action"));
+        values.push(action);
+        for i in 0..var_count {
+            let slot = tool.vars().slot(i);
+            names.push(tool.vars().names[i]);
+            values.push(state.get(slot).clone());
+        }
+        records.push(Value::Record(Value::record_arc(names, values, false)));
+    }
+    Ok(Value::tuple(records))
 }
 
 /// `TLCGlobals.mainChecker.getTraceInfo(s)`: the states before the one the trace record
@@ -559,15 +610,19 @@ fn read_line(ev: &mut Ev<'_>) -> EvalResult<String> {
 /// `TLCExt.tlcDefer(expression)` (`TLCExt.java:292-301`): the arguments are wrapped in a
 /// `Callable` and handed to both states, and only the simulator's `TLCStateMutExt` keeps one
 /// (`TLCState.setCallable` is a no-op, `TLCState.java:194-196`). So in breadth-first search
-/// nothing is evaluated and the operator is simply TRUE.
+/// nothing is evaluated and the operator is simply TRUE; under the simulator the arguments
+/// are evaluated once the successor they were deferred on has been chosen.
 pub(crate) fn tlc_defer(
-    _ev: &mut Ev<'_>,
-    _args: &[ExprOrOpArg],
-    _c: &Ctx,
+    ev: &mut Ev<'_>,
+    args: &[ExprOrOpArg],
+    c: &Ctx,
     _s0: StateRef<'_>,
     _s1: StateRef<'_>,
-    _control: EvalControl,
+    control: EvalControl,
 ) -> EvalResult<Option<Value>> {
+    if matches!(ev.tool().globals().run_mode, crate::globals::RunMode::Simulate { .. }) {
+        ev.defer(crate::eval::Deferred { args: args.to_vec(), ctx: c.clone(), control });
+    }
     Ok(Some(Value::Bool(true)))
 }
 

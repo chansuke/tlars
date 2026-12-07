@@ -15,14 +15,7 @@ use crate::state::StateRef;
 use tlars_sany::Atom;
 use tlars_sany::graph::{ExprId, ExprNode, Level, OpDefId, SymbolRef};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct ActionId(u32);
-
-impl ActionId {
-    pub fn index(self) -> usize {
-        self.0 as usize
-    }
-}
+pub use crate::state::ActionId;
 
 pub struct Action {
     /// Index in its own list. TLC numbers the initial predicates and the next-state actions

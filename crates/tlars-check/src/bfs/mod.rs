@@ -1264,7 +1264,7 @@ const STACK_OVERFLOW_MESSAGE: &str = "This was a Java StackOverflowError. It was
 /// the invariant and implied-action checks does not catch (`ModelChecker.java:520, 571`).
 /// `new CounterExample(errState)` (`CounterExample.java:117-119`): one `TLCStateInfo` over
 /// the state, so the graph holds that state and no edge. No ALIAS runs on this path.
-fn init_counter_example(ev: &mut Ev<'_>, state: &State) -> tlars_tool::EvalResult<tlars_tool::Value> {
+pub(crate) fn init_counter_example(ev: &mut Ev<'_>, state: &State) -> tlars_tool::EvalResult<tlars_tool::Value> {
     let aliased = tlars_tool::Aliased::of_state(state);
     let record = ev.aliased_record(&aliased)?;
     let step = tlars_tool::CounterExampleStep { number: state.level() as i32, record, action: None };
@@ -1277,7 +1277,7 @@ pub(crate) fn is_java_error(e: &EvalError) -> bool {
 
 /// The Java class `ECGeneralMsg` names. TLC disguises its own `Assert.TLCRuntimeException`
 /// as `java.lang.RuntimeException` (`MP.java:1754-1761`).
-fn java_class(e: &EvalError) -> &str {
+pub(crate) fn java_class(e: &EvalError) -> &str {
     use tlars_tool::EvalErrorKind;
     match &e.kind {
         EvalErrorKind::Jvm { class } => class,
@@ -1308,7 +1308,7 @@ const PROGRESS_INTERVAL_MILLIS: u64 = 60_000;
 
 /// `(long) ((now - old) / factor)`: a `double` division, so a run whose elapsed time is zero
 /// gives `Long.MAX_VALUE` as the Java cast does.
-fn rate(now: u64, old: u64, factor: f64) -> i64 {
+pub(crate) fn rate(now: u64, old: u64, factor: f64) -> i64 {
     let value = (now as f64 - old as f64) / factor;
     if value.is_nan() {
         0
@@ -1355,12 +1355,18 @@ fn init_error_code(e: &EvalError) -> Ec {
 /// constructor throws, such as a temporal formula `processLiveness` cannot handle. An
 /// `Assert.TLCRuntimeException` prints its own code (`printTLCRuntimeException`), with its
 /// parameters when it has them and its message otherwise; anything else is `EC.GENERAL`.
-fn print_process_failure(out: &dyn Report, e: &EvalError) -> Ec {
+pub(crate) fn print_process_failure(out: &dyn Report, e: &EvalError) -> Ec {
     use tlars_tool::EvalErrorKind;
     match &e.kind {
         EvalErrorKind::Runtime if !e.params.is_empty() => {
             let params: Vec<&str> = e.params.iter().map(String::as_str).collect();
             out.runtime_exception(e.ec, &params)
+        }
+        // `printError(errorCode, tre)`, which under `EC.GENERAL` prints `ECGeneralMsg("", e)`
+        // rather than the bare message (`MP.java:1797-1805`).
+        EvalErrorKind::Runtime if e.ec == Ec::GENERAL => {
+            let body = tlars_msg::unexpected_exception(java_class(e), &e.message);
+            out.error(Ec::GENERAL, &[&body])
         }
         EvalErrorKind::Runtime => out.error(e.ec, &[&e.message]),
         EvalErrorKind::StackOverflow => out.error(Ec::SYSTEM_STACK_OVERFLOW, &[]),

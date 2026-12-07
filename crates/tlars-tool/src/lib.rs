@@ -24,15 +24,15 @@ mod tool;
 mod value;
 
 pub use actions::{Action, ActionId};
-pub use effects::MainChecker;
+pub use effects::{MainChecker, Simulator, SimulatorConfig};
 pub use error::{EvalError, EvalErrorData, EvalErrorKind, EvalResult, Flow, Halt};
-pub use eval::{Aliased, CallStack, Ev, EvalControl, InitSink, NextSink, StateInfo, WorkerLocals};
+pub use eval::{Aliased, CallStack, Deferred, Ev, EvalControl, InitSink, NextSink, StateInfo, WorkerLocals};
 pub use fp64::{Fp, FpKey};
-pub use globals::{LnCheck, TlcGlobals};
+pub use globals::{LnCheck, RunMode, TlcGlobals};
 pub use live::{LiveSpec, Pem, Solution, Tableau, TableauNode};
 pub use modules::tlc_ext::{CounterExampleStep, counter_example_lasso, counter_example_of};
 pub use spec::{CliSpecExtras, PostCondition, RuntimeInvariant, SpecError, ToolInput, TraceConstraint, build_tool};
-pub use state::{PartialState, State, StateRef, TraceStep, TraceUid, VarSlot};
+pub use state::{PartialState, State, StateExt, StateRef, StepAction, TraceStep, TraceUid, VarSlot};
 pub use tool::{CheckId, ImpliedAction, ImpliedInit, Invariant, Temporal, TemporalCheck, Tool};
 pub use value::Value;
 

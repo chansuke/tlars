@@ -60,6 +60,8 @@ impl<'t> Ev<'t> {
     }
 
     fn next_states_of_action(&mut self, s0: &State, action: &Action, sink: &mut dyn NextSink) -> Flow {
+        // `TLCState.Empty.createEmpty()`: a fresh successor carries no `TLCDefer`.
+        self.locals.deferred = None;
         let mut s1 = PartialState::successor_of(s0.len(), s0);
         self.next_wrapped(action, &action.wraps, s0, &mut s1, sink)
     }
@@ -169,6 +171,22 @@ impl<'t> Ev<'t> {
         match code {
             Builtin::ConjList | Builtin::Land => self.next_conj(a, args, acts, c, s0, s1, sink),
             Builtin::DisjList | Builtin::Lor => {
+                if self.probabilistic() {
+                    // A random disjunct first, then the others at a random prime stride,
+                    // until one gives a successor (`Tool.java:1201-1213`).
+                    let len = args.len();
+                    let rng = self.simulation_rng()?;
+                    let mut index = (rng.next_double() * len as f64).floor() as usize;
+                    let p = rng.next_prime() as usize;
+                    for _ in 0..len {
+                        self.next_impl(a, args[index].expect_expr(), acts, c, s0, s1, sink)?;
+                        if sink.has_states() {
+                            return Ok(());
+                        }
+                        index = (index + p) % len;
+                    }
+                    return Ok(());
+                }
                 for arg in args.iter() {
                     self.next_impl(a, arg.expect_expr(), acts, c, s0, s1, sink)?;
                 }
@@ -178,6 +196,24 @@ impl<'t> Ev<'t> {
                 let ExprNode::OpAppl { bound, .. } = graph.expr(pred) else { unreachable!() };
                 let bound = bound.as_deref().expect("a bounded quantifier has bounds");
                 let body = arg(0);
+                if self.probabilistic() {
+                    // The bindings in random order, until one gives a successor.
+                    let mut contexts = self.contexts_ordered(
+                        bound,
+                        c,
+                        StateRef::Full(s0),
+                        StateRef::Partial(s1),
+                        EvalControl::CLEAR,
+                        crate::value::enumerate::EnumOrder::Randomized,
+                    )?;
+                    while let Some(c1) = contexts.next(self)? {
+                        self.next_impl(a, body, acts, &c1, s0, s1, sink)?;
+                        if sink.has_states() {
+                            return Ok(());
+                        }
+                    }
+                    return Ok(());
+                }
                 let mut contexts = self.contexts(bound, c, StateRef::Full(s0), StateRef::Partial(s1), EvalControl::CLEAR)?;
                 while let Some(c1) = contexts.next(self)? {
                     self.next_impl(a, body, acts, &c1, s0, s1, sink)?;
@@ -214,6 +250,16 @@ impl<'t> Ev<'t> {
                 }
             }
             Builtin::Case => {
+                if self.probabilistic() {
+                    return Err(EvalError::from(crate::error::EvalErrorData {
+                        ec: Ec::GENERAL,
+                        message: "Probabilistic evaluation of next-state relation not implemented for CASE yet.".into(),
+                        loc: None,
+                        kind: crate::error::EvalErrorKind::Jvm { class: "java.lang.UnsupportedOperationException" },
+                        params: Vec::new(),
+                    })
+                    .into());
+                }
                 let mut other = None;
                 for a_i in args.iter() {
                     let pair = a_i.expect_expr();
@@ -390,6 +436,22 @@ impl<'t> Ev<'t> {
                     let reason =
                         format!("In computing next states, the right side of \\IN is not enumerable.\n{}", graph.expr_tlc_text(pred));
                     return Err(EvalError::detailed(reason, Some(graph.loc(pred))).into());
+                }
+                if self.probabilistic() {
+                    // The elements in random order until one gives a successor, and then,
+                    // when none did, all of them again in their own order
+                    // (`Tool.java:1394-1415`, `:1442-1462`).
+                    let mut elems =
+                        rval.elements(self, crate::value::enumerate::EnumOrder::Randomized)?.expect("an enumerable value enumerates");
+                    while let Some(elem) = elems.next(self)? {
+                        s1.bind(slot, elem);
+                        let r = self.next_continue(a, acts, s0, s1, sink);
+                        s1.unbind(slot);
+                        r?;
+                        if sink.has_states() {
+                            return Ok(());
+                        }
+                    }
                 }
                 let mut elems = rval.elements(self, crate::value::enumerate::EnumOrder::Native)?.expect("an enumerable value enumerates");
                 while let Some(elem) = elems.next(self)? {
