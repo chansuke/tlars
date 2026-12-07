@@ -25,21 +25,27 @@ pub(crate) struct ExpansionId(pub(crate) u64);
 ///   `x' = RandomElement(0..2) /\ y' = RandomElement(0..2)` gives two draws.
 /// - Trace replay (`Tool.getState(fp, s)` calls `IdThread.setCurrentState(s)`): the same
 ///   rule, so replay regenerates the same choices without any snapshot/restore.
+///
+/// Only a `ModelChecker` gets this stream. Under the simulator or the DFID checker each
+/// thread draws from `DefaultRandom`, a plain `Random` seeded with the run seed and never
+/// re-seeded (`RandomEnumerableValues.java:93-104`): that is `per_state == false`.
 #[derive(Clone)]
 pub(crate) struct StateRandom {
     run_seed: i64,
     rng: JavaRandom,
     seeded_for: Option<ExpansionId>,
+    per_state: bool,
 }
 
 impl StateRandom {
-    pub(crate) fn new(run_seed: i64) -> Self {
-        StateRandom { run_seed, rng: JavaRandom::new(run_seed), seeded_for: None }
+    pub(crate) fn new(run_seed: i64, per_state: bool) -> Self {
+        StateRandom { run_seed, rng: JavaRandom::new(run_seed), seeded_for: None, per_state }
     }
 
     /// `initialize()`: `parent == None` during init generation.
     pub(crate) fn for_draw(&mut self, parent: Option<(ExpansionId, Fp)>) -> &mut JavaRandom {
         if let Some((id, fp)) = parent
+            && self.per_state
             && self.seeded_for != Some(id)
         {
             self.rng.set_seed(fp.raw() as i64 ^ self.run_seed);
@@ -81,6 +87,53 @@ pub trait MainChecker: Send + Sync {
     /// the fingerprints of the behaviour that ends at the trace record `uid`, initial state
     /// first and that record's own fingerprint last.
     fn trace_fingerprints(&self, uid: crate::state::TraceUid) -> Vec<crate::state::TraceStep>;
+}
+
+/// `TLCGlobals.simulator`, as `TLCGet`/`TLCSet` use it: the counters the simulator's
+/// workers share, read live.
+pub trait Simulator: Send + Sync {
+    /// `numOfGenStates`.
+    fn generated(&self) -> u64;
+    /// `numOfGenTraces`.
+    fn traces(&self) -> u64;
+    /// `welfordM2AndMean` unpacked: the running mean of the behaviour lengths and the sum of
+    /// squared differences from it.
+    fn level_mean_and_m2(&self) -> (u64, u64);
+    /// `(System.currentTimeMillis() - startTime) / 1000`.
+    fn duration_secs(&self) -> i64;
+    /// `workers.get(0).statistics.globalTraceCnt`: the behaviour the first worker is on,
+    /// which is what a thread outside the workers reads.
+    fn first_worker_trace_id(&self) -> u64;
+    /// `Simulator.stop()`: every worker stops after the step it is on.
+    fn stop(&self);
+}
+
+/// `Simulator.createConfig()` (`Simulator.java:978-1001`), which the constructor builds once.
+#[derive(Clone, Debug)]
+pub struct SimulatorConfig {
+    /// `Tool.isProbabilistic()`: `-generate`.
+    pub generate: bool,
+    /// `-depth`, with `Integer.MAX_VALUE` reported as -1.
+    pub depth: i32,
+    /// `(int) (numWorkers * traceNum)`.
+    pub traces: i32,
+    pub deadlock: bool,
+    pub seed: i64,
+    /// The `aril` field when the record is built, which is before `simulate()` reads the
+    /// generator's count, so always 0.
+    pub aril: i64,
+    pub workers: i32,
+    /// `"random"`, `"rl"` or `"rlaction"`.
+    pub sched: &'static str,
+}
+
+/// A `SimulationWorker` thread: the behaviour it is on.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SimulationThread {
+    /// `traceCnt`: the behaviours this worker has finished.
+    pub(crate) finished: u64,
+    /// `globalTraceCnt`: the number the shared counter gave this behaviour.
+    pub(crate) global: u64,
 }
 
 /// `IdThread.localValues` and `IdThread.namedRegisters`: what `TLCSet` writes and `TLCGet`
@@ -162,13 +215,14 @@ pub(crate) struct Effects {
 }
 
 impl Effects {
-    pub(crate) fn new(run_seed: i64) -> Self {
-        Effects { random: StateRandom::new(run_seed), current: None }
+    pub(crate) fn new(run_seed: i64, per_state: bool) -> Self {
+        Effects { random: StateRandom::new(run_seed, per_state), current: None }
     }
     /// `RandomEnumerableValues.reset()`: a fresh stream seeded with the run seed. It returns
     /// the stream it replaced, which `RandomEnumerableValues.set` puts back.
     pub(crate) fn reset_random(&mut self, run_seed: i64) -> StateRandom {
-        std::mem::replace(&mut self.random, StateRandom::new(run_seed))
+        let per_state = self.random.per_state;
+        std::mem::replace(&mut self.random, StateRandom::new(run_seed, per_state))
     }
     /// `RandomEnumerableValues.set(snapshot)`.
     pub(crate) fn set_random(&mut self, random: StateRandom) {

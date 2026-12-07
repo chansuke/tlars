@@ -74,6 +74,7 @@ impl Fixture {
 
 fn globals(poly: usize) -> crate::globals::TlcGlobals {
     crate::globals::TlcGlobals {
+        run_mode: crate::globals::RunMode::ModelCheck,
         tool_mode: false,
         workers: 1,
         check_deadlock: true,

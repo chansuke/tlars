@@ -97,6 +97,11 @@ impl EvalError {
         EvalError::from(EvalErrorData { ec, message, loc: None, kind: EvalErrorKind::Runtime, params: Vec::new() })
     }
 
+    /// `Assert.fail(ec, parameters)`: a `TLCRuntimeException` that keeps its parameters.
+    pub fn runtime_with_params(ec: Ec, message: String, params: Vec<String>) -> EvalError {
+        EvalError::from(EvalErrorData { ec, message, loc: None, kind: EvalErrorKind::Runtime, params })
+    }
+
     /// `Assert.fail(reason, expr, ctxt)`: a `TLCDetailedRuntimeException` with
     /// `EC.GENERAL` and the reason as its message.
     pub(crate) fn detailed(reason: String, loc: Option<Loc>) -> EvalError {

@@ -70,11 +70,38 @@ pub struct WorkerLocals {
     pub(crate) effects: Effects,
     /// `Some` while re-running a failure under `CallStackTool` semantics.
     pub(crate) call_stack: Option<CallStack>,
+    /// `Thread.currentThread() instanceof SimulationWorker`, with the behaviour it is on.
+    pub(crate) simulation: Option<crate::effects::SimulationThread>,
+    /// The `TLCDefer` set on the successor under construction and not yet handed to the
+    /// functor with it.
+    pub(crate) deferred: Option<Deferred>,
+    /// `SimulationWorker.localRng`, which picks the behaviour and, under `-generate`, the
+    /// disjunct to try first (`Simulator.getRNG()`).
+    simulation_rng: Option<tlars_java::RandomGenerator>,
 }
 
 impl WorkerLocals {
+    /// A thread of a `ModelChecker`, whose `RandomElement` stream is re-seeded per state.
     pub fn new(worker_id: u16, seed: i64) -> Self {
-        Self { worker_id, effects: Effects::new(seed), call_stack: None }
+        Self { worker_id, effects: Effects::new(seed, true), call_stack: None, simulation: None, deferred: None, simulation_rng: None }
+    }
+    /// A thread of the simulator or of the DFID checker, which draws from one stream seeded
+    /// with the run seed (`RandomEnumerableValues.DefaultRandom`).
+    pub fn with_plain_random(worker_id: u16, seed: i64) -> Self {
+        Self { worker_id, effects: Effects::new(seed, false), call_stack: None, simulation: None, deferred: None, simulation_rng: None }
+    }
+    /// A `SimulationWorker`'s own generator, seeded from the run's.
+    pub fn set_simulation_rng(&mut self, seed: i64) {
+        self.simulation_rng = Some(tlars_java::RandomGenerator::new(seed));
+    }
+    /// The generator [`WorkerLocals::set_simulation_rng`] installed.
+    pub fn simulation_rng(&mut self) -> &mut tlars_java::RandomGenerator {
+        self.simulation_rng.as_mut().expect("a simulation worker has its generator")
+    }
+    /// Marks this as a `SimulationWorker` thread that has finished `finished` behaviours and
+    /// is on the one the shared counter numbered `global` (`traceCnt`, `globalTraceCnt`).
+    pub fn set_simulation_trace(&mut self, finished: u64, global: u64) {
+        self.simulation = Some(crate::effects::SimulationThread { finished, global });
     }
     /// Start recording the nested-expression stack (TLC re-runs the failing step with a
     /// `CallStackTool` to print `TLC_NESTED_EXPRESSION`).
@@ -84,6 +111,14 @@ impl WorkerLocals {
     pub fn take_call_stack(&mut self) -> Option<CallStack> {
         self.call_stack.take()
     }
+}
+
+/// `TLCStateMutExt.callable`: the arguments of a `TLCDefer`, which the simulator evaluates
+/// once it has chosen the successor they were deferred on (`SimulationWorker.java:736`).
+pub struct Deferred {
+    pub(crate) args: Vec<tlars_sany::graph::ExprOrOpArg>,
+    pub(crate) ctx: crate::ctx::Ctx,
+    pub(crate) control: EvalControl,
 }
 
 /// The `catch` clauses of a `CallStackTool` override: a `TLCRuntimeException` or an
@@ -178,6 +213,11 @@ pub trait InitSink {
 /// `INextStateFunctor`: receives every successor (`Worker.addElement`).
 pub trait NextSink {
     fn add_next(&mut self, ev: &mut Ev<'_>, s0: &State, action: ActionId, s1: &PartialState) -> Flow;
+    /// `hasStates()`, which only the simulator answers: whether a successor has been kept.
+    /// Under `-generate` the first one found ends the search for more.
+    fn has_states(&self) -> bool {
+        false
+    }
     /// `addUnsatisfiedState` (only `-dump ... constrained` and the debugger care).
     fn add_unsatisfied(&mut self, _ev: &mut Ev<'_>, _s0: &State, _action: ActionId, _s1: &PartialState) -> Flow {
         Ok(())
@@ -219,6 +259,42 @@ impl<'t> Ev<'t> {
     /// `IdThread.GetId()`, which is 0 on the main thread (`getStatistics`'s `worker` field).
     pub(crate) fn worker_id(&self) -> u16 {
         self.locals.worker_id
+    }
+    /// `Thread.currentThread() instanceof SimulationWorker`, with the behaviour it is on.
+    pub(crate) fn simulation_thread(&self) -> Option<crate::effects::SimulationThread> {
+        self.locals.simulation
+    }
+    /// `Tool.isProbabilistic()`: `-generate`.
+    pub(crate) fn probabilistic(&self) -> bool {
+        matches!(self.tool.globals.run_mode, crate::globals::RunMode::Simulate { generate: true })
+    }
+    /// `TLCGlobals.simulator.getRNG()` on a worker thread.
+    pub(crate) fn simulation_rng(&mut self) -> EvalResult<&mut tlars_java::RandomGenerator> {
+        match self.locals.simulation_rng.as_mut() {
+            Some(rng) => Ok(rng),
+            None => Err(EvalError::unimplemented("the simulator's generator outside a simulation worker (M5)".into())),
+        }
+    }
+    /// `s1.setCallable(..)`: on a simulated state the latest `TLCDefer` replaces any earlier
+    /// one on the same successor.
+    pub(crate) fn defer(&mut self, deferred: Deferred) {
+        self.locals.deferred = Some(deferred);
+    }
+    /// The `TLCDefer` the successor just handed to the functor carries. TLC goes on from a
+    /// `copy()` of that successor, which has none, so it is taken, not cloned.
+    pub fn take_deferred(&mut self) -> Option<Deferred> {
+        self.locals.deferred.take()
+    }
+    /// `s1.execCallable()`: the deferred arguments, evaluated over the step they were
+    /// deferred in.
+    pub fn run_deferred(&mut self, deferred: &Deferred, s0: &State, s1: &State) -> EvalResult<()> {
+        for arg in &deferred.args {
+            let tlars_sany::graph::ExprOrOpArg::Expr(e) = *arg else {
+                return Err(EvalError::unimplemented("TLCDefer of an operator argument (M5)".into()));
+            };
+            self.eval(e, &deferred.ctx, crate::state::StateRef::Full(s0), crate::state::StateRef::Full(s1), deferred.control)?;
+        }
+        Ok(())
     }
     /// `RandomEnumerableValues.get()`: the worker's RNG, re-seeded from the parent state's
     /// fingerprint on the first draw of each expansion (`effects::StateRandom`).
@@ -744,6 +820,24 @@ impl<'t> Ev<'t> {
             None => "<Initial predicate>".to_string(),
             Some(a) => self.action_label(a),
         }
+    }
+    /// `new TLCStateInfo(state, action).info` for a simulated state: `toInfo(isInitial,
+    /// action)` (`TLCStateInfo.java:46-61`). An initial predicate without a name reads
+    /// `<Initial predicate ...>` with its location, a next-state action without one `<Action
+    /// ...>`.
+    pub fn step_label(&mut self, action: crate::state::StepAction, initial: bool) -> String {
+        let tool = self.tool;
+        let action = match action {
+            crate::state::StepAction::Init(i) => &tool.init_actions[i],
+            crate::state::StepAction::Next(id) => &tool.actions[id.index()],
+        };
+        let (pred, op_def, ctx) = (action.located_at(), action.op_def, action.ctx.clone());
+        let name = match action.name {
+            Some(n) => tool.graph.interner().text(n).to_string(),
+            None if initial => "Initial predicate".to_string(),
+            None => "Action".to_string(),
+        };
+        self.labelled(&name, pred, op_def, &ctx)
     }
     /// `Action.getName()`, which 2109 prints when the spec has more than one action.
     pub fn action_name(&mut self, a: ActionId) -> String {

@@ -352,7 +352,7 @@ impl Value {
             return Ok(None);
         }
         if order == EnumOrder::Randomized {
-            return Err(EvalError::unimplemented("a randomized enumeration (M5)".into()));
+            return self.randomized_elements(ev).map(Some);
         }
         // `EnumerableValue.elements(NORMALIZED)` converts and sorts first. SubsetValue
         // overrides it because its own order is already normalised, and an Interval's
@@ -365,6 +365,47 @@ impl Value {
             return Ok(Some(ValueEnumeration::of(EnumState::Slice { elems, next: 0 })));
         }
         self.native_elements(ev).map(Some)
+    }
+
+    /// `elements(Ordering.RANDOMIZED)`, which `-generate` asks for: every element once, in
+    /// the order a `SubsetEnumerator` over all of them picks (`elements(size())`,
+    /// `EnumerableValue.java:98`). The enumerator draws from the RNG when it is built and
+    /// is deterministic after that, so the order is fixed up front.
+    fn randomized_elements(&self, ev: &mut Ev<'_>) -> EvalResult<ValueEnumeration> {
+        let elems: Vec<Value> = match self {
+            // `RandomSubsetGenerator(k)`, a generator of its own.
+            Value::KSubset(_) => return Err(EvalError::unimplemented("a randomized enumeration of a k-subset (M5)".into())),
+            // `SetEnumValue.elements(k)` over the normalised elements, `SubsetValue` through
+            // `toSetEnum()` first, an interval and the three products by index, which is
+            // what `getRandomSubset(size())` picks too.
+            Value::Interval(_)
+            | Value::SetEnum(_)
+            | Value::Subset(_)
+            | Value::SetOfFcns(_)
+            | Value::SetOfRcds(_)
+            | Value::SetOfTuples(_) => {
+                let n = self.size(ev)?;
+                let picked = super::random::get_random_subset(ev, self, n)?;
+                let Value::SetEnum(set) = picked else { unreachable!("getRandomSubset builds a SetEnumValue") };
+                set.built.to_vec()
+            }
+            // `EnumerableValue.elements(k)`: the elements in the class's own order, indexed.
+            _ => {
+                let mut all = Vec::new();
+                let mut elems = self.native_elements(ev)?;
+                while let Some(v) = elems.next(ev)? {
+                    all.push(v);
+                }
+                let n = all.len() as i32;
+                let mut picks = super::random::SubsetEnumerator::new(ev, n, n);
+                let mut out = Vec::with_capacity(all.len());
+                while picks.has_next() {
+                    out.push(all[picks.next_index() as usize].clone());
+                }
+                out
+            }
+        };
+        Ok(ValueEnumeration::of(EnumState::Slice { elems: elems.into(), next: 0 }))
     }
 
     /// `elements()`: the class's own order, which is what `Ordering.UNDEFINED` asks for.

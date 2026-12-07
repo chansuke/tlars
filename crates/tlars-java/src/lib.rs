@@ -12,6 +12,7 @@
 //! | `java.util.Hashtable`         | variable / constant / `I!Op` declaration order     |
 //! | `HashSet<Integer>.toString`   | message-code sets in CLI errors                    |
 //! | `java.util.Random`            | RandomElement, simulation, `-fp`/`-seed` defaults  |
+//! | `tlc2.util.RandomGenerator`   | the simulator's choices, `-aril`                   |
 //! | `Double.toString` (JDK 21)    | collision-probability line (`ProbabilityToString`) |
 //! | `BigDecimal(MathContext(2))`  | "based on the actual fingerprints" probability     |
 //! | `DecimalFormat("###,###.###")`| progress lines (`MP.format`)                       |
@@ -35,6 +36,7 @@ mod number;
 mod parse;
 mod pprint;
 mod random;
+mod random_generator;
 pub mod sync;
 pub mod time;
 mod zip;
@@ -49,6 +51,7 @@ pub use number::{decimal_format_grouped, double_to_string, reciprocal_two_digits
 pub use parse::{NumberFormatError, parse_double, parse_int, parse_long};
 pub use pprint::pretty_print;
 pub use random::JavaRandom;
+pub use random_generator::{RandomGenerator, next_prime};
 pub use zip::{GzipError, crc32, gunzip, gzip};
 
 /// `java.lang.String.hashCode()`: `s[0]*31^(n-1) + ...` over UTF-16 code units, with `int`

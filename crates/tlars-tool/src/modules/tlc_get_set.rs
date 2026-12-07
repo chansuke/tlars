@@ -56,6 +56,24 @@ const REVISION_FIELDS: &[&str] = &["count", "timestamp", "date", "tag", "calver"
 /// `TLCGetSet`'s declaration order, not this one.
 const STATS_FIELDS: &[&str] = &["queue", "distinct", "initial", "generated", "diameter", "duration", "worker"];
 
+/// `Simulator.getStatistics(s)`' fields, in fill order (`Simulator.java:944-976`).
+const SIMULATOR_STATS_FIELDS: &[&str] = &[
+    "traces",
+    "duration",
+    "generated",
+    "behavior",
+    "worker",
+    "distinct",
+    "distinctvalues",
+    "retries",
+    "actions",
+    "levelmean",
+    "levelvariance",
+];
+
+/// `Simulator.createConfig()`' fields, in fill order (`Simulator.java:978-1001`).
+const SIMULATOR_CONFIG_FIELDS: &[&str] = &["mode", "depth", "traces", "deadlock", "seed", "aril", "worker", "install", "sched"];
+
 /// `createConfig()`' fields, in the order `AbstractChecker` fills them (`:713-736`).
 const CONFIG_FIELDS: &[&str] = &["mode", "deadlock", "worker", "seed", "fingerprint", "install"];
 
@@ -135,12 +153,26 @@ fn tlc_get_string(ev: &mut Ev<'_>, name: Atom, s0: StateRef<'_>, control: EvalCo
     if key == "action" {
         // `s0.getAction()` is null unless TLC runs on `TLCStateMutExt` (`-debugger` or
         // `-simulate`), so breadth-first search always reports `Action.UNKNOWN` (`:429-433`).
-        return unknown_action_value(ev);
+        let action = match s0 {
+            StateRef::Full(state) => state.ext().map(|e| e.action),
+            _ => None,
+        };
+        return match action {
+            None => unknown_action_value(ev),
+            Some(crate::state::StepAction::Next(id)) => {
+                let tool = ev.tool();
+                action_value(ev, tool.action(id))
+            }
+            Some(crate::state::StepAction::Init(i)) => {
+                let tool = ev.tool();
+                action_value(ev, &tool.init_actions()[i])
+            }
+        };
     }
     // `TLCGet("all")` and `TLCGet("all:named")` read worker 0's registers through
     // `TLCGlobals.mainChecker`; with no checker the `if` chain falls through to the throw.
     if matches!(key.as_str(), "all" | "all:named") {
-        if ev.tool().main_checker().is_none() {
+        if ev.tool().main_checker().is_none() && ev.tool().simulator().is_none() {
             return Err(eval_exception(ev, Ec::TLC_MODULE_TLCGET_UNDEFINED, &[&key]));
         }
         if ev.tool().globals().workers > 1 {
@@ -151,10 +183,25 @@ fn tlc_get_string(ev: &mut Ev<'_>, name: Atom, s0: StateRef<'_>, control: EvalCo
     // `duration` reads the clock alone and needs no checker in TLC, but tlars has no clock
     // outside a run.
     if key == "duration" {
-        let Some(checker) = ev.tool().main_checker() else {
+        if let Some(checker) = ev.tool().main_checker() {
+            return narrow(ev, checker.duration_secs());
+        }
+        let Some(simulator) = ev.tool().simulator() else {
             return Err(EvalError::unimplemented("TLCGet(\"duration\") outside a run (M3 unit 5)".into()));
         };
-        return narrow(ev, checker.duration_secs());
+        return narrow(ev, simulator.duration_secs());
+    }
+    if let (None, Some(simulator)) = (ev.tool().main_checker(), ev.tool().simulator()) {
+        match key.as_str() {
+            "diameter" => {
+                // `getTraceCnt()` on a worker, 0 while the initial states are generated.
+                let count = ev.simulation_thread().map_or(0, |s| s.finished + 1);
+                return Ok(Value::Int(i32::try_from(count).unwrap_or(i32::MAX)));
+            }
+            "stats" => return simulator_statistics(ev, simulator, s0),
+            "config" => return Ok(ev.tool().simulator_config().expect("attached with the simulator").clone()),
+            _ => {}
+        }
     }
     if matches!(key.as_str(), "diameter" | "generated" | "distinct" | "queue" | "stats" | "config") {
         // Each of these goes through `TLCGlobals.mainChecker`, so with no checker the NPE TLC
@@ -476,8 +523,89 @@ fn statistics(ev: &mut Ev<'_>, checker: &dyn crate::effects::MainChecker) -> Val
     Value::Record(Value::record_arc(names, values, false))
 }
 
+/// `Simulator.getStatistics(s)` (`Simulator.java:944-976`), without the extended statistics:
+/// the distinct counts are -1 and the action counts empty.
+fn simulator_statistics(ev: &mut Ev<'_>, simulator: &dyn crate::effects::Simulator, s0: StateRef<'_>) -> EvalResult<Value> {
+    let traces = simulator.traces();
+    let (mean, m2) = simulator.level_mean_and_m2();
+    let behavior = trace_statistics(ev, simulator, s0)?;
+    let interner = ev.tool().graph().interner();
+    let names = SIMULATOR_STATS_FIELDS.iter().map(|n| interner.intern(n)).collect();
+    let values = vec![
+        narrow_to_int(traces as i64),
+        narrow_to_int(simulator.duration_secs()),
+        narrow_to_int(simulator.generated() as i64),
+        behavior,
+        Value::Int(i32::from(ev.worker_id())),
+        Value::Int(-1),
+        Value::Int(-1),
+        Value::Int(-1),
+        Value::Record(Value::record_arc(Vec::new(), Vec::new(), false)),
+        narrow_to_int(mean as i64),
+        narrow_to_int(java_round(m2 as f64 / (traces as f64 + 1.0))),
+    ];
+    Ok(Value::Record(Value::record_arc(names, values, false)))
+}
+
+/// `SimulationWorkerStatistics.getTraceStatistics(s)`: how often each action occurs in the
+/// behaviour that ends in `s`, and the number of that behaviour.
+fn trace_statistics(ev: &mut Ev<'_>, simulator: &dyn crate::effects::Simulator, s0: StateRef<'_>) -> EvalResult<Value> {
+    let mut counts: Vec<(Atom, i32)> = Vec::new();
+    let mut state = match s0 {
+        StateRef::Full(state) => Some(state.clone()),
+        _ => None,
+    };
+    while let Some(s) = state.filter(|s| !s.is_initial()) {
+        let Some(ext) = s.ext() else { break };
+        let name = match ext.action {
+            crate::state::StepAction::Next(id) => ev.tool().action(id).name,
+            crate::state::StepAction::Init(i) => ev.tool().init_actions()[i].name,
+        };
+        let name = name.unwrap_or_else(|| ev.tool().graph().interner().intern(UNNAMED_ACTION));
+        match counts.iter_mut().find(|(n, _)| *n == name) {
+            Some(slot) => slot.1 += 1,
+            None => counts.push((name, 1)),
+        }
+        state = ext.predecessor.clone();
+    }
+    // `globalTraceCnt` of the worker this runs on, or of the first worker elsewhere.
+    let id = ev.simulation_thread().map_or_else(|| simulator.first_worker_trace_id(), |s| s.global);
+    let interner = ev.tool().graph().interner();
+    let actions = Value::record_arc(counts.iter().map(|(n, _)| *n).collect(), counts.iter().map(|(_, c)| Value::Int(*c)).collect(), false);
+    let names = vec![interner.intern("actions"), interner.intern("id")];
+    Ok(Value::Record(Value::record_arc(names, vec![Value::Record(actions), narrow_to_int(id as i64)], false)))
+}
+
+/// `Math.round(double)`.
+fn java_round(x: f64) -> i64 {
+    (x + 0.5).floor() as i64
+}
+
+/// `Simulator.createConfig()` (`Simulator.java:978-1001`), built once when the simulator is
+/// attached.
+pub(crate) fn simulator_config(tool: &crate::tool::Tool, config: &crate::effects::SimulatorConfig) -> Value {
+    let interner = tool.graph().interner();
+    interner.ensure(JavaClass::TlcRuntime);
+    interner.ensure(JavaClass::RecordValue);
+    let install = tool.globals().install_location.clone();
+    let values = vec![
+        Value::Str(interner.intern(if config.generate { "generate" } else { "simulate" })),
+        Value::Int(config.depth),
+        Value::Int(config.traces),
+        Value::Bool(config.deadlock),
+        Value::Str(interner.intern(&config.seed.to_string())),
+        Value::Str(interner.intern(&config.aril.to_string())),
+        Value::Int(config.workers),
+        Value::Str(interner.intern(&install)),
+        Value::Str(interner.intern(config.sched)),
+    ];
+    let names = SIMULATOR_CONFIG_FIELDS.iter().map(|n| interner.intern(n)).collect();
+    Value::Record(Value::record_arc(names, values, false))
+}
+
 /// `AbstractChecker.createConfig()` (`:711-736`), which the checker builds once at startup.
-/// `mode` is `"bfs"` for the model checker; the simulator's own record is M5.
+/// `mode` is `"bfs"` for the model checker; the simulator builds its own record
+/// ([`simulator_config`]).
 fn config(ev: &mut Ev<'_>) -> Value {
     let globals = ev.tool().globals();
     let (deadlock, workers, seed) = (globals.check_deadlock, globals.workers, globals.seed);
@@ -507,7 +635,7 @@ pub(crate) fn tlc_set(ev: &mut Ev<'_>, a: &[Value]) -> EvalResult<Value> {
         // (`TLCGetSet.java:495-503`). `processConstantDefns` swallows that
         // `NullPointerException`, and anywhere else it reaches the spec as a JVM failure
         // whose text tlars cannot reproduce, so nothing is written either way.
-        if ev.tool().main_checker().is_none() {
+        if ev.tool().main_checker().is_none() && ev.tool().simulator().is_none() {
             return Err(EvalError::unimplemented(
                 "TLCSet on a numbered register before the checker exists (TLC raises a NullPointerException)".into(),
             ));
@@ -525,6 +653,9 @@ pub(crate) fn tlc_set(ev: &mut Ev<'_>, a: &[Value]) -> EvalResult<Value> {
             "exit" => {
                 if asked && let Some(checker) = ev.tool().main_checker() {
                     checker.stop();
+                }
+                if asked && let Some(simulator) = ev.tool().simulator() {
+                    simulator.stop();
                 }
                 return Ok(Value::Bool(true));
             }
@@ -554,7 +685,7 @@ pub(crate) fn tlc_set(ev: &mut Ev<'_>, a: &[Value]) -> EvalResult<Value> {
             // `setAllNamedValues` through the checker or the simulator, and with neither the
             // write is dropped while the operator still answers TRUE (`:536-546`).
             _ if key.starts_with(NAMED_REGISTER_PREFIX) => {
-                if ev.tool().main_checker().is_some() {
+                if ev.tool().main_checker().is_some() || ev.tool().simulator().is_some() {
                     ev.tool().registers.lock().set_named(name, a[1].clone());
                 }
                 return Ok(Value::Bool(true));

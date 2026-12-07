@@ -35,11 +35,18 @@ pub(crate) fn process(session: &Session<'_>) -> Exit {
         // `checkDumpTraceModules` runs here, before the banner (`TLC.java:1356`).
         todo!("M3: -dumpTrace, -postCondition, -inv and -loadTrace");
     }
-    if session.options.mode != Mode::ModelCheck || session.options.dfid.is_some() {
-        todo!("M5: simulation and DFID runs");
-    }
-    out.message(Ec::TLC_MODE_MC, &banner_parameters(session).iter().map(String::as_str).collect::<Vec<_>>());
-    let result = match model_check(session) {
+    let result = match &session.options.mode {
+        Mode::ModelCheck if session.options.dfid.is_some() => todo!("M5: DFID runs"),
+        Mode::ModelCheck => {
+            out.message(Ec::TLC_MODE_MC, &banner_parameters(session).iter().map(String::as_str).collect::<Vec<_>>());
+            load_tool(session).map(|tool| crate::bfs::model_check(&tool, session))
+        }
+        Mode::Simulate(args) => {
+            out.message(Ec::TLC_MODE_SIMU, &simulation_banner_parameters(session).iter().map(String::as_str).collect::<Vec<_>>());
+            load_tool(session).map(|tool| crate::simulate::simulate(&tool, session, args))
+        }
+    };
+    let result = match result {
         Ok(ec) => ec,
         Err(Exit::System(status)) => return Exit::System(status),
         Err(Exit::Returned(ec)) => ec,
@@ -81,14 +88,37 @@ fn banner_parameters(session: &Session<'_>) -> Vec<String> {
     ]
 }
 
+/// `getSimulationRuntime(seed)` (`TLC.java:1534-1557`), in `LinkedHashMap` order. The JVM's
+/// entries describe tlars, as in [`banner_parameters`].
+fn simulation_banner_parameters(session: &Session<'_>) -> Vec<String> {
+    let workers = session.options.workers;
+    let host = &session.env.host;
+    vec![
+        session.seed.to_string(),
+        workers.to_string(),
+        if workers == 1 { String::new() } else { "s".to_string() },
+        host.cores.to_string(),
+        host.os_name.clone(),
+        host.os_version.clone(),
+        host.os_arch.clone(),
+        "tlars".to_string(),
+        env!("CARGO_PKG_VERSION").to_string(),
+        "64bit".to_string(),
+        "0".to_string(),
+        "0".to_string(),
+        session.env.pid.to_string(),
+        "Random".to_string(),
+    ]
+}
+
 /// `fpSetConfig.getImplementation()` after its last `.`.
 fn simple_class_name(class: &str) -> String {
     class.rsplit('.').next().unwrap_or(class).to_string()
 }
 
-/// The `RunMode.MODEL_CHECK` branch of `process()`: `new FastTool(...)`, then
-/// `ModelChecker.modelCheck()`. `Err` carries what the `catch` block prints.
-fn model_check(session: &Session<'_>) -> Result<Ec, Exit> {
+/// `new FastTool(...)` in either branch of `process()`. `Err` carries what the `catch` block
+/// prints.
+fn load_tool(session: &Session<'_>) -> Result<tlars_tool::Tool, Exit> {
     let out = &session.reporter;
     let (user_dir, main_file) = main_file(session);
     let library_paths = library_paths(session, &main_file);
@@ -144,7 +174,7 @@ fn model_check(session: &Session<'_>) -> Result<Ec, Exit> {
         }
         Err(SpecError::UnsupportedJavaOverride { .. }) => todo!("M5: user Java overrides"),
     };
-    Ok(crate::bfs::model_check(&tool, session))
+    Ok(tool)
 }
 
 /// `printTLCRuntimeException` for `Assert.fail(ec)`: with no parameters it falls back to
@@ -280,6 +310,11 @@ fn read_until_failure(mut file: std::fs::File) -> Vec<u8> {
 fn globals(session: &Session<'_>) -> TlcGlobals {
     let o = &session.options;
     TlcGlobals {
+        run_mode: match &o.mode {
+            Mode::Simulate(sim) => tlars_tool::RunMode::Simulate { generate: sim.generate },
+            Mode::ModelCheck if o.dfid.is_some() => tlars_tool::RunMode::Dfid,
+            Mode::ModelCheck => tlars_tool::RunMode::ModelCheck,
+        },
         tool_mode: o.tool_mode,
         workers: o.workers,
         check_deadlock: o.deadlock_check,

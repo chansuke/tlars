@@ -185,12 +185,15 @@ pub struct Tool {
     /// What `TLCSet("-Dkey", v)` wrote, newest last. TLC calls `System.setProperty`, a JVM
     /// global; tlars keeps it per run, so two runs in one process cannot see each other's.
     pub(crate) set_properties: tlars_java::sync::Mutex<Vec<(String, String)>>,
-    /// `TLCGlobals.mainChecker` as `TLCGet`/`TLCSet` use it, set once by the checker. Unset
-    /// until then, which is TLC's `null`.
     /// `System.in`: `TLCSet("pause", TRUE)` reads one byte from it under the lock TLC takes
     /// on the state queue, so one paused worker at a time prompts and waits.
     pub(crate) stdin: tlars_java::sync::Mutex<Box<dyn std::io::Read + Send>>,
+    /// `TLCGlobals.mainChecker` as `TLCGet`/`TLCSet` use it, set once by the checker. Unset
+    /// until then, which is TLC's `null`.
     pub(crate) main_checker: std::sync::OnceLock<Arc<dyn crate::effects::MainChecker>>,
+    /// `TLCGlobals.simulator`, set once by the simulator, with the `TLCGet("config")` record
+    /// its constructor built.
+    pub(crate) simulator: std::sync::OnceLock<(Arc<dyn crate::effects::Simulator>, crate::value::Value)>,
 }
 
 impl Tool {
@@ -212,6 +215,18 @@ impl Tool {
     }
     pub(crate) fn main_checker(&self) -> Option<&dyn crate::effects::MainChecker> {
         self.main_checker.get().map(|c| &**c)
+    }
+    /// `TLCGlobals.simulator = simulator`, with `createConfig()`'s record built here, as the
+    /// simulator's constructor does, so its strings are interned before anything runs.
+    pub fn attach_simulator(&self, simulator: Arc<dyn crate::effects::Simulator>, config: &crate::effects::SimulatorConfig) {
+        let record = crate::modules::tlc_get_set::simulator_config(self, config);
+        let _ = self.simulator.set((simulator, record));
+    }
+    pub(crate) fn simulator(&self) -> Option<&dyn crate::effects::Simulator> {
+        self.simulator.get().map(|(s, _)| &**s)
+    }
+    pub(crate) fn simulator_config(&self) -> Option<&crate::value::Value> {
+        self.simulator.get().map(|(_, c)| c)
     }
     /// `System.getProperty(name)`: what `TLCSet` wrote last, else the CLI's `-D` option.
     pub(crate) fn property(&self, name: &str) -> Option<String> {
@@ -308,6 +323,16 @@ impl Tool {
     }
     pub(crate) fn init_actions(&self) -> &[Action] {
         &self.init_actions
+    }
+    /// Whether a postcondition check has anything to check: a POSTCONDITION or a
+    /// `_POSSIBLE` property. Without one, `checkPostConditionWithCounterExample` returns
+    /// before it reads the counterexample.
+    pub fn has_postconditions(&self) -> bool {
+        !self.postconditions.is_empty() || !self.possible.is_empty()
+    }
+    /// `getInitStateSpec().size()`.
+    pub fn init_predicate_count(&self) -> usize {
+        self.init_actions.len()
     }
     pub(crate) fn vars(&self) -> &VarTable {
         &self.vars

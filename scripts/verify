@@ -5,7 +5,7 @@
 #   scripts/verify [check] [--base REV]   format, clippy, added lines, generated files, and
 #                                         the tests (release with debug assertions), then
 #                                         the docs/verification.md items the change touches
-#   scripts/verify conformance            the ten conformance targets against *.passing
+#   scripts/verify conformance            the conformance targets of tools/conf-all.sh against *.passing
 #   scripts/verify full [--base REV]      check and conformance, then the Nix build and the
 #                                         golden files recorded again from the pinned TLC
 #                                         (they must come out unchanged)
