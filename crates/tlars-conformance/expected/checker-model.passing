@@ -785,6 +785,8 @@ tlc/checker/simulate/invariant_error_initial
 tlc/checker/simulate/invariant_initial
 tlc/checker/simulate/invariant_initial_alias
 tlc/checker/simulate/invariant_initial_postcondition
+tlc/checker/simulate/liveness_holds
+tlc/checker/simulate/liveness_violation
 tlc/checker/simulate/named_register_get_in_init
 tlc/checker/simulate/named_register_init
 tlc/checker/simulate/next_assert

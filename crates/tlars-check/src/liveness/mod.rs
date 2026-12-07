@@ -4,10 +4,12 @@
 //! is `tlars_tool::LiveSpec`; this module sees only check indices and bit vectors.
 //! TLC keeps the graphs on disk; here they are in memory (DESIGN.md), in TLC's order.
 
+mod check1;
 mod graph;
 mod set_of_states;
 mod worker;
 
+pub(crate) use check1::{Lasso1, check_trace, print_lasso};
 pub(crate) use set_of_states::SetOfStates;
 
 use crate::queue::Queued;

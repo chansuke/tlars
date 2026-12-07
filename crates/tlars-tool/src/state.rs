@@ -130,6 +130,12 @@ impl State {
     pub fn level(&self) -> u32 {
         self.level
     }
+    /// The level `setPredecessor` gives a state whose predecessor changed:
+    /// `SimulationWorker.getTrace` relinks a behaviour after it drops its stuttering steps,
+    /// which numbers its states from one again.
+    pub fn set_level(&mut self, level: u32) {
+        self.level = level;
+    }
     pub(crate) fn values(&self) -> &[Value] {
         &self.values
     }
