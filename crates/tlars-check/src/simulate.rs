@@ -10,13 +10,17 @@
 //! TLC's main thread would interrupt it.
 
 use crate::cli::SimulateArgs;
+use crate::liveness::{self, Lasso1};
 use crate::session::Session;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use tlars_java::RandomGenerator;
 use tlars_msg::{Ec, Report};
-use tlars_tool::{ActionId, Ev, EvalError, EvalErrorKind, Flow, Halt, PartialState, State, StateRef, StepAction, Tool, WorkerLocals};
+use tlars_tool::{
+    ActionId, Ev, EvalError, EvalErrorKind, EvalResult, Flow, Halt, LiveSpec, PartialState, State, StateRef, StepAction, Tool, Value,
+    WorkerLocals,
+};
 
 /// `TLC.process`'s `RunMode.SIMULATE` branch after the tool exists: `new Simulator(..)`, then
 /// `simulate()`.
@@ -87,6 +91,16 @@ struct WorkerError {
     params: Vec<String>,
     trace: Vec<Step>,
     exception: Option<EvalError>,
+    /// The `LiveCounterExampleException` of a liveness violation.
+    live: Option<LiveViolation>,
+}
+
+/// A liveness violation `LiveCheck1` found in a behaviour, before and after it is printed.
+enum LiveViolation {
+    /// The behaviour as `getTrace` relinked it, and the lasso found in it.
+    Found(Vec<State>, Lasso1),
+    /// The counterexample the exception carries, which only a postcondition reads.
+    Printed(Option<Value>),
 }
 
 /// One state of a behaviour as `getTrace` returns it. The last one can be the successor
@@ -121,6 +135,9 @@ struct Simulator<'s> {
     rng: RandomGenerator,
     worker_seeds: Vec<i64>,
     counters: Arc<Counters>,
+    /// The solutions of `Liveness.processLiveness` that every `LiveCheck1` checks; `None`
+    /// is `NoOpLiveCheck`, when the spec has no temporal property.
+    live: Option<LiveSpec>,
 }
 
 /// `Integer.MAX_VALUE`, which `-depth -1` stands for.
@@ -163,9 +180,7 @@ impl<'s> Simulator<'s> {
         };
         // `TLCGlobals.simulator = simulator` follows the constructor (`TLC.java:1384`).
         tool.attach_simulator(counters.clone(), &config);
-        let missing = if tool.has_liveness() {
-            Some("checking temporal properties while simulating (LiveCheck1, M5 unit 2)")
-        } else if args.file.is_some() {
+        let missing = if args.file.is_some() {
             Some("-simulate file= (M5 unit 2)")
         } else if args.stats.is_some() {
             Some("-simulate stats= (M5 unit 2)")
@@ -191,11 +206,21 @@ impl<'s> Simulator<'s> {
             rng,
             worker_seeds,
             counters,
+            live: None,
         }
     }
 
     /// `Simulator.simulate()` (`Simulator.java:200-296`).
     fn simulate(&mut self) -> Ec {
+        // The constructor makes a `LiveCheck1` per worker when the spec has a temporal
+        // property, and the first one's `processLiveness` reports 2212.
+        if self.tool.has_liveness() {
+            let mut locals = WorkerLocals::with_plain_random(0, self.seed);
+            match self.tool.ev(&mut locals, self.out).live_spec() {
+                Err(e) => return crate::bfs::print_process_failure(self.out, &e),
+                Ok(spec) => self.live = Some(spec.unwrap_or(LiveSpec { solutions: Box::new([]) })),
+            }
+        }
         if let Some(e) = self.unsupported() {
             return self.out.error(Ec::GENERAL, &[&e.message]);
         }
@@ -345,6 +370,24 @@ impl<'s> Simulator<'s> {
                 last = None;
                 break;
             };
+            if let Some(LiveViolation::Found(states, lasso)) = error.live.take() {
+                // TLC's worker prints the counterexample before it throws; here it is printed
+                // as the result is taken, and the `LiveException` branch adds the summary.
+                let mut locals = WorkerLocals::with_plain_random(0, self.seed);
+                let printed = liveness::print_lasso(&mut self.tool.ev(&mut locals, self.out), &states, &lasso);
+                match printed {
+                    Ok(counter_example) => {
+                        self.print_summary();
+                        error.live = Some(LiveViolation::Printed(counter_example));
+                    }
+                    Err(e) => {
+                        error.ec = self.report_exception(&e, &error.trace);
+                        error.exception = Some(e);
+                    }
+                }
+                last = Some(error);
+                break;
+            }
             if let Some(e) = error.exception.take() {
                 error.ec = self.report_exception(&e, &error.trace);
                 error.exception = Some(e);
@@ -476,6 +519,9 @@ impl<'s> Simulator<'s> {
     fn postconditions(&self, locals: &mut WorkerLocals, result: Option<&WorkerError>) -> Result<Ec, Ec> {
         let mut ev = self.tool.ev(locals, self.out);
         let checked = match result.filter(|e| !e.trace.is_empty()) {
+            Some(WorkerError { live: Some(LiveViolation::Printed(counter_example)), .. }) => {
+                self.check_postconditions(&mut ev, true, counter_example.clone())
+            }
             None => self.check_postconditions(&mut ev, false, None),
             Some(error) => counter_example(&mut ev, &error.trace).and_then(|v| self.check_postconditions(&mut ev, true, v)),
         };
@@ -660,7 +706,7 @@ impl<'w, 's> Worker<'w, 's> {
                         Halt::Stop => EvalError::unimplemented("a simulation step that stopped without an error".into()),
                     };
                     let trace = self.trace_of(&current, None);
-                    return Outcome::Exception(WorkerError { ec: Ec::NO_ERROR, params: Vec::new(), trace, exception: Some(e) });
+                    return Outcome::Exception(WorkerError { ec: Ec::NO_ERROR, params: Vec::new(), trace, exception: Some(e), live: None });
                 }
                 if !sink.next.is_empty() {
                     break;
@@ -670,7 +716,13 @@ impl<'w, 's> Worker<'w, 's> {
             if sink.next.is_empty() {
                 if sim.check_deadlock {
                     let trace = self.trace_of(&current, None);
-                    return Outcome::Error(WorkerError { ec: Ec::TLC_DEADLOCK_REACHED, params: Vec::new(), trace, exception: None });
+                    return Outcome::Error(WorkerError {
+                        ec: Ec::TLC_DEADLOCK_REACHED,
+                        params: Vec::new(),
+                        trace,
+                        exception: None,
+                        live: None,
+                    });
                 }
                 break;
             }
@@ -685,7 +737,7 @@ impl<'w, 's> Worker<'w, 's> {
                 };
                 if let Err(e) = ran {
                     let trace = self.trace_of(&current, None);
-                    return Outcome::Exception(WorkerError { ec: Ec::NO_ERROR, params: Vec::new(), trace, exception: Some(e) });
+                    return Outcome::Exception(WorkerError { ec: Ec::NO_ERROR, params: Vec::new(), trace, exception: Some(e), live: None });
                 }
             }
             current = chosen;
@@ -693,7 +745,32 @@ impl<'w, 's> Worker<'w, 's> {
         if sim.counters.stopped.load(Relaxed) {
             return Outcome::Interrupted;
         }
-        sim.counters.collect_post_trace(current.level(), sim.depth);
+        let mut level = current.level();
+        if let Some(spec) = &sim.live {
+            let checked = {
+                let mut ev = sim.tool.ev(&mut self.locals, sim.out);
+                check_trace(&mut ev, spec, &current)
+            };
+            match checked {
+                Ok((relinked, None)) => level = relinked,
+                Ok((_, Some((states, lasso)))) => {
+                    let trace =
+                        states.iter().map(|s| Step { state: PartialState::from_state(s), action: s.ext().map(|e| e.action) }).collect();
+                    return Outcome::Exception(WorkerError {
+                        ec: Ec::TLC_TEMPORAL_PROPERTY_VIOLATED,
+                        params: Vec::new(),
+                        trace,
+                        exception: None,
+                        live: Some(LiveViolation::Found(states, lasso)),
+                    });
+                }
+                Err(e) => {
+                    let trace = self.trace_of(&current, None);
+                    return Outcome::Exception(WorkerError { ec: Ec::NO_ERROR, params: Vec::new(), trace, exception: Some(e), live: None });
+                }
+            }
+        }
+        sim.counters.collect_post_trace(level, sim.depth);
         Outcome::Finished
     }
 
@@ -706,15 +783,18 @@ impl<'w, 's> Worker<'w, 's> {
     }
 }
 
-/// `getTrace(t)` (`SimulationWorker.java:782-806`).
-fn trace_of(ev: &mut Ev<'_>, last: &State, partial: Option<(PartialState, ActionId)>) -> Vec<Step> {
+/// `getTrace(t)` (`SimulationWorker.java:777-804`): the behaviour that ends in `last`, leaving
+/// out each state equal to its predecessor, and whether `last` itself is in it.
+fn behaviour(ev: &mut Ev<'_>, last: &State) -> (Vec<State>, bool) {
     let mut states: Vec<State> = Vec::new();
+    let mut last_kept = true;
     let mut at = Some(last.clone());
     while let Some(state) = at {
         let predecessor = state.ext().and_then(|e| e.predecessor.clone());
         if let Some(p) = &predecessor
             && ev.states_equal_or_false(&state, p)
         {
+            last_kept &= !states.is_empty();
             at = predecessor;
             continue;
         }
@@ -722,6 +802,29 @@ fn trace_of(ev: &mut Ev<'_>, last: &State, partial: Option<(PartialState, Action
         at = predecessor;
     }
     states.reverse();
+    (states, last_kept)
+}
+
+/// A behaviour as `getTrace` relinked it, and the lasso `LiveCheck1` found in it.
+type Relinked = (Vec<State>, Lasso1);
+
+/// `liveCheck.checkTrace(tool, () -> getTrace(curState))`. `getTrace` relinks the states it
+/// keeps, which numbers them from one; the level is the one that leaves `current` at.
+fn check_trace(ev: &mut Ev<'_>, spec: &LiveSpec, current: &State) -> EvalResult<(u32, Option<Relinked>)> {
+    let (mut states, last_kept) = behaviour(ev, current);
+    for (i, state) in states.iter_mut().enumerate() {
+        state.set_level(i as u32 + 1);
+    }
+    let level = if last_kept { states.len() as u32 } else { current.level() };
+    let fps = states.iter().map(|s| ev.fingerprint(s).map(|fp| fp.raw())).collect::<EvalResult<Vec<u64>>>()?;
+    let found = liveness::check_trace(ev, spec, &states, &fps)?;
+    Ok((level, found.map(|lasso| (states, lasso))))
+}
+
+/// `getTrace(t)` as the steps of a reported behaviour, then `partial` when the last
+/// successor was left incomplete.
+fn trace_of(ev: &mut Ev<'_>, last: &State, partial: Option<(PartialState, ActionId)>) -> Vec<Step> {
+    let (states, _) = behaviour(ev, last);
     let mut steps: Vec<Step> =
         states.iter().map(|s| Step { state: PartialState::from_state(s), action: s.ext().map(|e| e.action) }).collect();
     if let Some((state, action)) = partial {
@@ -767,7 +870,7 @@ impl tlars_tool::NextSink for Successors<'_, '_> {
                 vec![ev.action_name(action), plural.to_string(), names]
             };
             let trace = trace_of(ev, s0, Some((s1.copy(), action)));
-            self.error = Some(WorkerError { ec: Ec::TLC_STATE_NOT_COMPLETELY_SPECIFIED_NEXT, params, trace, exception: None });
+            self.error = Some(WorkerError { ec: Ec::TLC_STATE_NOT_COMPLETELY_SPECIFIED_NEXT, params, trace, exception: None, live: None });
             return Err(Halt::Stop);
         };
         t.set_ext(StepAction::Next(action), Some(s0.clone()));
@@ -778,7 +881,13 @@ impl tlars_tool::NextSink for Successors<'_, '_> {
                 Ok(false) => {
                     let name = sim.tool.invariant_name(id).to_string();
                     let trace = trace_of(ev, &t, None);
-                    self.error = Some(WorkerError { ec: Ec::TLC_INVARIANT_VIOLATED_BEHAVIOR, params: vec![name], trace, exception: None });
+                    self.error = Some(WorkerError {
+                        ec: Ec::TLC_INVARIANT_VIOLATED_BEHAVIOR,
+                        params: vec![name],
+                        trace,
+                        exception: None,
+                        live: None,
+                    });
                     return Err(Halt::Stop);
                 }
                 Err(e) if crate::bfs::is_java_error(&e) || matches!(e.kind, EvalErrorKind::Unimplemented) => return Err(Halt::Eval(e)),
@@ -790,6 +899,7 @@ impl tlars_tool::NextSink for Successors<'_, '_> {
                         params: vec![name, e.message.clone()],
                         trace,
                         exception: None,
+                        live: None,
                     });
                     return Err(Halt::Stop);
                 }
@@ -801,8 +911,13 @@ impl tlars_tool::NextSink for Successors<'_, '_> {
                 Ok(false) => {
                     let name = sim.tool.implied_action_name(id).to_string();
                     let trace = trace_of(ev, &t, None);
-                    self.error =
-                        Some(WorkerError { ec: Ec::TLC_ACTION_PROPERTY_VIOLATED_BEHAVIOR, params: vec![name], trace, exception: None });
+                    self.error = Some(WorkerError {
+                        ec: Ec::TLC_ACTION_PROPERTY_VIOLATED_BEHAVIOR,
+                        params: vec![name],
+                        trace,
+                        exception: None,
+                        live: None,
+                    });
                     return Err(Halt::Stop);
                 }
                 Err(e) if crate::bfs::is_java_error(&e) || matches!(e.kind, EvalErrorKind::Unimplemented) => return Err(Halt::Eval(e)),
@@ -814,6 +929,7 @@ impl tlars_tool::NextSink for Successors<'_, '_> {
                         params: vec![name, e.message.clone()],
                         trace,
                         exception: None,
+                        live: None,
                     });
                     return Err(Halt::Stop);
                 }

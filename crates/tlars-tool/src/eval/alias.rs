@@ -43,6 +43,14 @@ impl Aliased {
     pub fn of_state(state: &State) -> Aliased {
         Aliased::plain(PartialState::from_state(state))
     }
+    /// `sinfo.state`: the state `RecordValue.toState()` made of the alias record, or the
+    /// state itself when no ALIAS record replaced it.
+    pub fn shown_state(&self) -> &PartialState {
+        match &self.record {
+            None => &self.original,
+            Some(rcd) => &rcd.state,
+        }
+    }
     /// `lookup(var)` of the state being printed: the derived state first, then the record's
     /// own fields, so a field that is not a variable is still found.
     fn lookup(&self, name: Atom, vars: &crate::state::VarTable) -> Option<Value> {
