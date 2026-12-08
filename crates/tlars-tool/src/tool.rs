@@ -136,6 +136,12 @@ pub struct Tool {
     pub(crate) model_constraints: Box<[NamedCheck]>,
     pub(crate) action_constraints: Box<[NamedCheck]>,
     pub(crate) view: Option<NamedCheck>,
+    /// `SpecProcessor.rlReward`: the body of the cfg's `_RL_REWARD` definition, which the
+    /// `sched=rl` simulator scores its steps with.
+    pub(crate) rl_reward: Option<ExprId>,
+    /// `SpecProcessor.periodic`: the body of the cfg's `_PERIODIC` definition, which the
+    /// simulator's progress thread evaluates after each report.
+    pub(crate) periodic: Option<ExprId>,
     /// `Spec.hasAlias()` plus what `Spec.getAliasSpec()` would return. TLC resolves the
     /// name every time it prints a trace state, so a name it cannot resolve is reported per
     /// state as `_ALIASEvalError` rather than at startup.
@@ -323,6 +329,10 @@ impl Tool {
     }
     pub(crate) fn init_actions(&self) -> &[Action] {
         &self.init_actions
+    }
+    /// Whether the cfg names a `_PERIODIC`.
+    pub fn has_periodic(&self) -> bool {
+        self.periodic.is_some()
     }
     /// Whether a postcondition check has anything to check: a POSTCONDITION or a
     /// `_POSSIBLE` property. Without one, `checkPostConditionWithCounterExample` returns

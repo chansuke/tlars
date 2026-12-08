@@ -26,7 +26,7 @@ mod value;
 pub use actions::{Action, ActionId};
 pub use effects::{MainChecker, Simulator, SimulatorConfig};
 pub use error::{EvalError, EvalErrorData, EvalErrorKind, EvalResult, Flow, Halt};
-pub use eval::{Aliased, CallStack, Deferred, Ev, EvalControl, InitSink, NextSink, StateInfo, WorkerLocals};
+pub use eval::{Aliased, CallStack, Deferred, Ev, EvalControl, InitSink, NextSink, SpecAction, StateInfo, WorkerLocals};
 pub use fp64::{Fp, FpKey};
 pub use globals::{LnCheck, RunMode, TlcGlobals};
 pub use live::{LiveSpec, Pem, Solution, Tableau, TableauNode};

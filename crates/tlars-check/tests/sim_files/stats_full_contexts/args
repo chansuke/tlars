@@ -1,0 +1,4 @@
+-simulate
+num=30,stats=full
+-depth
+10

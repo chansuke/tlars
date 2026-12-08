@@ -1,0 +1,60 @@
+digraph ActionGraph {
+nodesep=0.35;
+subgraph cluster_legend {
+label = "Coverage";
+node [shape=point] {
+d0 [style = invis];
+d1 [style = invis];
+p0 [style = invis];
+p0 [style = invis];
+}
+d0 -> d1 [label=unseen, color="green", style=dotted]
+p0 -> p1 [label=seen]
+}
+subgraph cluster_1994816438 {
+color="white"
+label="[q->10, p->1, q->10, p->1]"
+2 [shape=box,label="Move"]
+}
+subgraph cluster_2914 {
+color="white"
+label="[]"
+0 [shape=box,label="InitX",style = filled]
+1 [shape=box,label="InitY",style = filled]
+5 [shape=box,label="Flip"]
+}
+subgraph cluster_792599018 {
+color="white"
+label="[q->10, p->2, q->10, p->2]"
+3 [shape=box,label="Move"]
+}
+subgraph cluster_714952822 {
+color="white"
+label="[q->10, p->3, q->10, p->3]"
+4 [shape=box,label="Move"]
+}
+0 -> 2[color="green",style=dotted];
+0 -> 3[color="green",style=dotted];
+0 -> 4[color="green",style=dotted];
+0 -> 5[color="green",style=dotted];
+1 -> 2[penwidth=0.32];
+1 -> 3[penwidth=0.17];
+1 -> 4[penwidth=0.33];
+1 -> 5[penwidth=0.25];
+2 -> 2[penwidth=0.34];
+2 -> 3[penwidth=0.37];
+2 -> 4[penwidth=0.38];
+2 -> 5[penwidth=0.34];
+3 -> 2[penwidth=0.35];
+3 -> 3[penwidth=0.36];
+3 -> 4[penwidth=0.34];
+3 -> 5[penwidth=0.35];
+4 -> 2[penwidth=0.38];
+4 -> 3[penwidth=0.34];
+4 -> 4[penwidth=0.33];
+4 -> 5[penwidth=0.36];
+5 -> 2[penwidth=0.35];
+5 -> 3[penwidth=0.34];
+5 -> 4[penwidth=0.35];
+5 -> 5[penwidth=0.33];
+}

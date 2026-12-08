@@ -1,0 +1,20 @@
+---------------- MODULE trace_0_2 -----------------
+\* <Init line 7, col 9 to line 7, col 25 of module trace_file_modules>
+STATE_1 == 
+/\ s = <<>>
+/\ x = 0
+
+
+\* <Step(2) line 8, col 12 to line 8, col 56 of module trace_file_modules>
+STATE_2 == 
+/\ s = <<[d |-> 2]>>
+/\ x = 2
+
+
+\* <Step(2) line 8, col 12 to line 8, col 56 of module trace_file_modules>
+STATE_3 == 
+/\ s = <<[d |-> 2], [d |-> 2]>>
+/\ x = 1
+
+
+=================================================

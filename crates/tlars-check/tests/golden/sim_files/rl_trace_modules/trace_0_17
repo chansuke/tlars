@@ -1,0 +1,67 @@
+---------------- MODULE trace_0_17 -----------------
+\* <Init line 8, col 9 to line 8, col 13 of module rl_trace_modules>
+STATE_1 == 
+x = 0
+
+
+\* <A line 9, col 6 to line 9, col 24 of module rl_trace_modules>
+STATE_2 == 
+x = 1
+
+
+\* <C line 11, col 6 to line 11, col 21 of module rl_trace_modules>
+STATE_3 == 
+x = 4
+
+
+\* <A line 9, col 6 to line 9, col 24 of module rl_trace_modules>
+STATE_4 == 
+x = 5
+
+
+\* <C line 11, col 6 to line 11, col 21 of module rl_trace_modules>
+STATE_5 == 
+x = 1
+
+
+\* <A line 9, col 6 to line 9, col 24 of module rl_trace_modules>
+STATE_6 == 
+x = 2
+
+
+\* <A line 9, col 6 to line 9, col 24 of module rl_trace_modules>
+STATE_7 == 
+x = 3
+
+
+\* <C line 11, col 6 to line 11, col 21 of module rl_trace_modules>
+STATE_8 == 
+x = 6
+
+
+\* <B line 10, col 6 to line 10, col 24 of module rl_trace_modules>
+STATE_9 == 
+x = 5
+
+
+\* <B line 10, col 6 to line 10, col 24 of module rl_trace_modules>
+STATE_10 == 
+x = 4
+
+
+\* <A line 9, col 6 to line 9, col 24 of module rl_trace_modules>
+STATE_11 == 
+x = 5
+
+
+\* <B line 10, col 6 to line 10, col 24 of module rl_trace_modules>
+STATE_12 == 
+x = 4
+
+
+\* <A line 9, col 6 to line 9, col 24 of module rl_trace_modules>
+STATE_13 == 
+x = 5
+
+
+=================================================

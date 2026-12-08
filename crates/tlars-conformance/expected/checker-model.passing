@@ -751,6 +751,7 @@ tlc/checker/simulate/depth_zero
 tlc/checker/simulate/difftrace
 tlc/checker/simulate/difftrace_alias_stutter
 tlc/checker/simulate/exit_stops
+tlc/checker/simulate/file_and_num
 tlc/checker/simulate/file_without_num
 tlc/checker/simulate/get_action_name
 tlc/checker/simulate/get_action_name_two
@@ -796,6 +797,7 @@ tlc/checker/simulate/next_runtime_exception
 tlc/checker/simulate/no_initial_states
 tlc/checker/simulate/num_zero
 tlc/checker/simulate/one_trace_counts
+tlc/checker/simulate/order_of_args_num_then_stats
 tlc/checker/simulate/pause_ignored
 tlc/checker/simulate/postcondition_constant_rejected
 tlc/checker/simulate/postcondition_counterexample
@@ -808,6 +810,14 @@ tlc/checker/simulate/postcondition_get_stats
 tlc/checker/simulate/register_get_in_init
 tlc/checker/simulate/register_undefined_in_init
 tlc/checker/simulate/registers_init_to_all_workers
+tlc/checker/simulate/sched_rl
+tlc/checker/simulate/sched_rl_reward
+tlc/checker/simulate/sched_rl_reward_nonint
+tlc/checker/simulate/sched_rlaction
+tlc/checker/simulate/stats_basic
+tlc/checker/simulate/stats_basic_many_actions
+tlc/checker/simulate/stats_full
+tlc/checker/simulate/stats_full_many_actions
 tlc/checker/simulate/three_traces_counts
 tlc/checker/simulate/trace_stuttering_eliminated
 tlc/checker/simulate/unassigned_many_variables

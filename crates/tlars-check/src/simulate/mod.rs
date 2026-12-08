@@ -9,9 +9,14 @@
 //! in order. A worker with no `num` and no `-continue` stops at its first violation, where
 //! TLC's main thread would interrupt it.
 
-use crate::cli::SimulateArgs;
+mod action_graph;
+mod rl;
+
+use crate::cli::{SimSched, SimStats, SimulateArgs};
 use crate::liveness::{self, Lasso1};
 use crate::session::Session;
+use rl::{Learner, Scheduler};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::atomic::{AtomicBool, AtomicU64};
@@ -43,6 +48,9 @@ struct Counters {
     first_worker_trace: AtomicU64,
     start_millis: i64,
     clock: crate::Clock,
+    /// `statistics.actionStats` of every worker, summed as `getActionFlowGraphSnapshot`
+    /// sums them: row-major over `getSpecActions()`, and empty without `stats=`.
+    action_stats: Vec<AtomicU64>,
 }
 
 impl tlars_tool::Simulator for Counters {
@@ -138,6 +146,15 @@ struct Simulator<'s> {
     /// The solutions of `Liveness.processLiveness` that every `LiveCheck1` checks; `None`
     /// is `NoOpLiveCheck`, when the spec has no temporal property.
     live: Option<LiveSpec>,
+    /// `traceActions` (`stats=`), with the file the action flow graph goes to.
+    stats: Option<(SimStats, PathBuf)>,
+    /// `traceFile` (`file=`): the prefix of each behaviour's trace module.
+    trace_file: Option<String>,
+    /// `getSpecActions().size()`.
+    spec_action_count: usize,
+    /// Which worker class the constructor makes.
+    scheduler: Scheduler,
+    rl_params: rl::Params,
 }
 
 /// `Integer.MAX_VALUE`, which `-depth -1` stands for.
@@ -158,7 +175,23 @@ impl<'s> Simulator<'s> {
         let worker_seeds = (0..workers).map(|_| rng.next_long()).collect();
         let depth = if options.depth == -1 { UNBOUNDED_DEPTH } else { options.depth.max(0) as u32 };
         let num = args.num.map(|n| n.max(0) as u64);
+        // `Boolean.getBoolean(Simulator.class.getName() + ".rl")`, which `sched=rl` sets.
+        let sched_property = |name: &str, arg: SimSched| {
+            args.sched_flags.contains(&arg)
+                || session.property(&format!("tlc2.tool.Simulator.{name}")).is_some_and(|v| v.eq_ignore_ascii_case("true"))
+        };
+        let scheduler = if sched_property("rl", SimSched::Rl) {
+            Scheduler::Rl
+        } else if sched_property("rlaction", SimSched::RlAction) {
+            Scheduler::RlAction
+        } else {
+            Scheduler::Random
+        };
+        let rl_params = rl_params(session);
+        let spec_action_count = tool.init_predicate_count() + tool.actions().len();
+        let stats_cells = if args.stats.is_some() { spec_action_count * spec_action_count } else { 0 };
         let counters = Arc::new(Counters {
+            action_stats: (0..stats_cells).map(|_| AtomicU64::new(0)).collect(),
             generated: AtomicU64::new(0),
             traces: AtomicU64::new(0),
             welford: AtomicU64::new(0),
@@ -176,16 +209,17 @@ impl<'s> Simulator<'s> {
             seed: session.seed,
             aril: 0,
             workers: workers as i32,
-            sched: "random",
+            sched: scheduler.name(),
         };
         // `TLCGlobals.simulator = simulator` follows the constructor (`TLC.java:1384`).
         tool.attach_simulator(counters.clone(), &config);
-        let missing = if args.file.is_some() {
-            Some("-simulate file= (M5 unit 2)")
-        } else if args.stats.is_some() {
-            Some("-simulate stats= (M5 unit 2)")
-        } else if args.sched.is_some() {
-            Some("-simulate sched= (M5 unit 2)")
+        // `getRootName()`: the last name of the main file's path, without `.tla`.
+        let root_name = session.options.spec.rsplit('/').next().unwrap_or_default();
+        let stats = args.stats.map(|s| (s, tool.globals().cwd.join(format!("{root_name}_actions.dot"))));
+        let missing = if scheduler != Scheduler::Random && session.property_is_true("tlc2.tool.Simulator.rl.enabledOnly") {
+            Some("-Dtlc2.tool.Simulator.rl.enabledOnly=true, which filters the actions by evaluating each (M5)")
+        } else if scheduler != Scheduler::Random && rl_params.is_err() {
+            Some("an RL parameter property that Double.valueOf rejects, which fails RLSimulationWorker's class initialisation (M5)")
         } else if workers > 1 {
             Some("simulation with more than one worker (M6)")
         } else if options.coverage_minutes.is_some() {
@@ -207,6 +241,11 @@ impl<'s> Simulator<'s> {
             worker_seeds,
             counters,
             live: None,
+            stats,
+            trace_file: args.file.clone(),
+            spec_action_count,
+            scheduler,
+            rl_params: rl_params.unwrap_or(rl::Params { alpha: 0.0, gamma: 0.0, reward: 0.0 }),
         }
     }
 
@@ -246,8 +285,7 @@ impl<'s> Simulator<'s> {
         if pc_error_code.exit_status() as i32 > error_code.exit_status() as i32 {
             error_code = pc_error_code;
         }
-        // The progress thread's last report, once it has been told to stop.
-        self.print_progress();
+        self.last_progress_round();
         if error_code == Ec::NO_ERROR {
             self.print_summary();
         }
@@ -564,14 +602,71 @@ impl<'s> Simulator<'s> {
         );
     }
 
-    /// `printSummary()` (`Simulator.java:545-570`).
+    /// `ProgressReport.run()`'s last round, once the thread has been told to stop
+    /// (`Simulator.java:668-707`): the report, the action flow graph and `_PERIODIC`, whose
+    /// exception kills the thread. `FALSE` reports the failed assumption; the result TLC
+    /// queues with it comes after the main thread stopped reading.
+    fn last_progress_round(&self) {
+        self.print_progress();
+        if self.write_action_flow_graph().is_err() {
+            self.out.tlc_bug(Ec::TLC_REPORTER_DIED, &[]);
+            return;
+        }
+        let mut locals = WorkerLocals::with_plain_random(0, self.seed);
+        match self.tool.ev(&mut locals, self.out).periodic_is_false() {
+            Ok(Some(text)) => {
+                self.out.error(Ec::TLC_ASSUMPTION_FALSE, &[&text]);
+            }
+            Ok(None) => {}
+            Err(e) if matches!(e.kind, EvalErrorKind::Unimplemented) => {
+                self.out.error(Ec::GENERAL, &[&e.message]);
+            }
+            Err(_) => self.out.tlc_bug(Ec::TLC_REPORTER_DIED, &[]),
+        }
+    }
+
+    /// `printSummary()` (`Simulator.java:621-643`).
     fn print_summary(&self) {
+        if self.write_action_flow_graph().is_err() {
+            self.out.tlc_bug(Ec::TLC_REPORTER_DIED, &[]);
+        }
         let generated = self.counters.generated.load(Relaxed).to_string();
         if self.tool.globals().tool_mode {
             self.out.message(Ec::TLC_PROGRESS_SIMU, &[&generated, &self.counters.traces.load(Relaxed).to_string()]);
         }
         self.out.message(Ec::TLC_STATS_SIMU, &[&generated, &self.seed.to_string(), &self.aril.to_string()]);
     }
+}
+
+impl Simulator<'_> {
+    /// `writeActionFlowGraph()`; `Err` is the `IOException` its callers report as a dead
+    /// progress thread. `new FileOutputStream` failing prints its own line first
+    /// (`FileUtil.newBFOS`).
+    fn write_action_flow_graph(&self) -> Result<(), ()> {
+        let Some((stats, path)) = &self.stats else { return Ok(()) };
+        let mut locals = WorkerLocals::with_plain_random(0, self.seed);
+        let actions = match self.tool.ev(&mut locals, self.out).spec_actions() {
+            Ok(actions) => actions,
+            Err(e) => todo!("M5: {}", e.message),
+        };
+        let counts: Vec<u64> = self.counters.action_stats.iter().map(|c| c.load(Relaxed)).collect();
+        let text = action_graph::render(*stats, &actions, &counts);
+        if action_graph::write(path, &text).is_err() {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            self.out.raw(&format!("Error: Unable to write to file {name}\n"));
+            return Err(());
+        }
+        Ok(())
+    }
+}
+
+/// `RLSimulationWorker`'s `ALPHA`, `GAMMA` and `REWARD`: `Double.valueOf` of a system
+/// property, or of the default text.
+fn rl_params(session: &Session<'_>) -> Result<rl::Params, tlars_java::NumberFormatError> {
+    let read = |name: &str, default: &str| {
+        tlars_java::parse_double(session.property(&format!("tlc2.tool.Simulator.rl.{name}")).unwrap_or(default))
+    };
+    Ok(rl::Params { alpha: read("alpha", ".3d")?, gamma: read("gamma", ".7d")?, reward: read("reward", "-10d")? })
 }
 
 /// `isNonContinuableError`.
@@ -632,13 +727,19 @@ struct Worker<'w, 's> {
     /// `traceCnt`.
     finished: u64,
     results: Vec<WorkerResult>,
+    /// The Q-values of `RLSimulationWorker`; `None` for a plain `SimulationWorker`.
+    learner: Option<Learner>,
 }
 
 impl<'w, 's> Worker<'w, 's> {
     fn new(sim: &'w Simulator<'s>, id: u16, seed: i64) -> Self {
         let mut locals = WorkerLocals::with_plain_random(id, sim.seed);
         locals.set_simulation_rng(seed);
-        Worker { sim, id, locals, finished: 0, results: Vec::new() }
+        let learner = match sim.scheduler {
+            Scheduler::Random => None,
+            scheduler => Some(Learner::new(scheduler, sim.rl_params, sim.tool.actions().len())),
+        };
+        Worker { sim, id, locals, finished: 0, results: Vec::new(), learner }
     }
 
     /// `run()`: one behaviour after another until `num` behaviours are done, the worker is
@@ -688,9 +789,18 @@ impl<'w, 's> Worker<'w, 's> {
             if sim.counters.stopped.load(Relaxed) {
                 return Outcome::Interrupted;
             }
-            let rng = self.locals.simulation_rng();
-            let mut index = (rng.next_double() * actions.len() as f64).floor() as usize;
-            let p = rng.next_prime() as usize;
+            let nd = self.locals.simulation_rng().next_double();
+            let mut index = match &mut self.learner {
+                None => (nd * actions.len() as f64).floor() as usize,
+                Some(learner) => {
+                    let mut ev = sim.tool.ev(&mut self.locals, sim.out);
+                    match learner.next_action_index(&mut ev, actions.len(), &current, nd) {
+                        Ok(index) => index,
+                        Err(e) => return self.exception(&current, e),
+                    }
+                }
+            };
+            let p = self.locals.simulation_rng().next_prime() as usize;
             let mut sink = Successors { sim, current: &current, next: Vec::new(), error: None };
             for _ in 0..actions.len() {
                 let flow = {
@@ -710,6 +820,12 @@ impl<'w, 's> Worker<'w, 's> {
                 }
                 if !sink.next.is_empty() {
                     break;
+                }
+                if let Some(learner) = &mut self.learner {
+                    let mut ev = sim.tool.ev(&mut self.locals, sim.out);
+                    if let Err(e) = learner.disabled(&mut ev, index, &current) {
+                        return self.exception(&current, e);
+                    }
                 }
                 index = (index + p) % actions.len();
             }
@@ -740,6 +856,7 @@ impl<'w, 's> Worker<'w, 's> {
                     return Outcome::Exception(WorkerError { ec: Ec::NO_ERROR, params: Vec::new(), trace, exception: Some(e), live: None });
                 }
             }
+            self.collect_post_successor(&current, &chosen);
             current = chosen;
         }
         if sim.counters.stopped.load(Relaxed) {
@@ -771,7 +888,75 @@ impl<'w, 's> Worker<'w, 's> {
             }
         }
         sim.counters.collect_post_trace(level, sim.depth);
+        if let Some(prefix) = &sim.trace_file
+            && let Err(e) = self.write_trace_module(prefix, &current)
+        {
+            let trace = self.trace_of(&current, None);
+            return Outcome::Exception(WorkerError { ec: Ec::NO_ERROR, params: Vec::new(), trace, exception: Some(e), live: None });
+        }
+        if self.learner.is_some() {
+            let relinked = sim.live.is_some() || sim.trace_file.is_some();
+            let learned = {
+                let mut ev = sim.tool.ev(&mut self.locals, sim.out);
+                let (chain, past_first) = post_trace_chain(&mut ev, &current, relinked);
+                self.learner.as_mut().expect("checked above").post_trace(&mut ev, &chain, past_first)
+            };
+            if let Err(e) = learned {
+                return self.exception(&current, e);
+            }
+        }
         Outcome::Finished
+    }
+
+    /// An exception out of `simulateRandomTrace`: `SimulationWorkerError(0, null,
+    /// getTrace(curState), e)`.
+    fn exception(&mut self, current: &State, e: EvalError) -> Outcome {
+        let trace = self.trace_of(current, None);
+        Outcome::Exception(WorkerError { ec: Ec::NO_ERROR, params: Vec::new(), trace, exception: Some(e), live: None })
+    }
+
+    /// `statistics.collectPostSuccessor(curState, action, s1)`: one more step from the action
+    /// that reached `s` to the one that reached `t`.
+    fn collect_post_successor(&mut self, s: &State, t: &State) {
+        let sim = self.sim;
+        if sim.stats.is_none() {
+            return;
+        }
+        let (Some(from), Some(to)) = (s.ext().map(|e| e.action), t.ext().map(|e| e.action)) else { return };
+        let ev = sim.tool.ev(&mut self.locals, sim.out);
+        let (i, j) = (ev.spec_action_id(from), ev.spec_action_id(to));
+        sim.counters.action_stats[i * sim.spec_action_count + j].fetch_add(1, Relaxed);
+    }
+
+    /// The behaviour as a TLA+ module in `<file>_<worker>_<traceCnt>`
+    /// (`SimulationWorker.java:733-756`): each state as `STATE_i`, under the location of the
+    /// action that reached it.
+    fn write_trace_module(&mut self, prefix: &str, current: &State) -> EvalResult<()> {
+        let sim = self.sim;
+        let file_name = format!("{prefix}_{}_{}", self.id, self.finished);
+        let path = sim.tool.globals().cwd.join(&file_name);
+        let mut file = match std::fs::File::create(&path) {
+            Ok(file) => file,
+            Err(e) => {
+                sim.out.raw(&format!("Error: Unable to write to file {file_name}\n"));
+                return Err(EvalError::file_not_found(&sim.tool.globals().locale, &file_name, &e));
+            }
+        };
+        let mut ev = sim.tool.ev(&mut self.locals, sim.out);
+        let (states, _) = behaviour(&mut ev, current);
+        let mut text = format!("---------------- MODULE {file_name} -----------------\n");
+        for (idx, state) in states.iter().enumerate() {
+            if let Some(action) = state.ext().map(|e| e.action) {
+                text.push_str(&format!("\\* {}\n", ev.spec_action_location(action)));
+            }
+            text.push_str(&format!("STATE_{} == \n", idx + 1));
+            text.push_str(&ev.print_state(state, None)?);
+            text.push_str("\n\n");
+        }
+        text.push_str("=================================================\n");
+        // `PrintWriter` swallows write errors.
+        let _ = std::io::Write::write_all(&mut file, text.as_bytes());
+        Ok(())
     }
 
     /// `getTrace(t)`: the behaviour that ends in `last`, leaving out a state equal to the
@@ -803,6 +988,70 @@ fn behaviour(ev: &mut Ev<'_>, last: &State) -> (Vec<State>, bool) {
     }
     states.reverse();
     (states, last_kept)
+}
+
+/// The states `postTrace(curState)` walks: `curState.getLevel()` of them, following the
+/// predecessor links back from `current`, oldest first, each with the index of the
+/// next-state action that reached it.
+///
+/// When `getTrace` ran over the behaviour (for `LiveCheck1` or `file=`), it relinked the
+/// states it kept, numbering them from one, and left a dropped state (equal to its
+/// predecessor) with its old link and level. The walk can then run past the first state,
+/// which the second value says: `postTrace` reaches `getHash(null)` there.
+fn post_trace_chain(ev: &mut Ev<'_>, current: &State, relinked: bool) -> (Vec<(State, Option<usize>)>, bool) {
+    let mut original = Vec::new();
+    let mut at = Some(current.clone());
+    while let Some(state) = at {
+        at = state.ext().and_then(|e| e.predecessor.clone());
+        original.push(state);
+    }
+    original.reverse();
+    let n = original.len();
+    let kept: Vec<bool> = (0..n).map(|k| k == 0 || !relinked || !ev.states_equal_or_false(&original[k], &original[k - 1])).collect();
+    let rank: Vec<usize> = kept
+        .iter()
+        .scan(0, |r, &k| {
+            if k {
+                *r += 1;
+            }
+            Some(*r)
+        })
+        .collect();
+    let predecessor = |k: usize| -> Option<usize> {
+        if k == 0 {
+            None
+        } else if kept[k] {
+            (0..k).rev().find(|&j| kept[j])
+        } else {
+            Some(k - 1)
+        }
+    };
+    let last = n - 1;
+    let level = if kept[last] { rank[last] } else { current.level() as usize };
+    let mut walk = vec![last];
+    let mut past_first = false;
+    for _ in 1..level {
+        match predecessor(*walk.last().expect("not empty")) {
+            Some(p) => walk.push(p),
+            None => {
+                past_first = true;
+                break;
+            }
+        }
+    }
+    walk.reverse();
+    let chain = walk
+        .into_iter()
+        .map(|k| {
+            let state = original[k].clone();
+            let action = match state.ext().map(|e| e.action) {
+                Some(StepAction::Next(id)) => Some(id.index()),
+                _ => None,
+            };
+            (state, action)
+        })
+        .collect();
+    (chain, past_first)
 }
 
 /// A behaviour as `getTrace` relinked it, and the lasso `LiveCheck1` found in it.

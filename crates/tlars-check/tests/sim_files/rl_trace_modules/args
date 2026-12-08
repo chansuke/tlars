@@ -1,0 +1,4 @@
+-simulate
+num=40,sched=rl,file=trace
+-depth
+12
