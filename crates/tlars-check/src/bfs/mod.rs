@@ -482,10 +482,13 @@ impl<'a> ModelChecker<'a> {
     /// after 3 s, then one every `progressInterval`. A run that finishes inside the first
     /// wait prints none, which is why the recordings hold no mid-run progress line. Under a
     /// fixed clock the first wait lasts until the search ends ([`crate::Clock::deadline`]).
-    /// `doPeriodicWork` has nothing to do without liveness or checkpointing.
+    /// `doPeriodicWork` has nothing to do without liveness, checkpointing or `_PERIODIC`.
     fn periodic_loop(&self) {
         if self.queue.wait_finished(&self.clock.deadline(std::time::Duration::from_millis(3000))) {
             return;
+        }
+        if self.tool.has_periodic() {
+            todo!("M5: _PERIODIC in doPeriodicWork, which suspends the workers to evaluate it");
         }
         while !self.queue.is_finished() {
             self.print_progress();

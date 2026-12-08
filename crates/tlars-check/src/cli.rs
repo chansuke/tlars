@@ -23,8 +23,9 @@ pub(crate) struct SimulateArgs {
     pub(crate) file: Option<String>,
     /// `stats=basic` / `stats=full`.
     pub(crate) stats: Option<SimStats>,
-    /// `sched=rl` / `sched=rlaction`.
-    pub(crate) sched: Option<SimSched>,
+    /// Each `sched=rl` / `sched=rlaction`, which sets the system property of its
+    /// scheduler; `rl` wins when both are set.
+    pub(crate) sched_flags: Vec<SimSched>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -284,9 +285,9 @@ pub(crate) fn parse(args: &[String], cores: usize) -> Result<Options, CliExit> {
                         } else if part == "stats=full" {
                             sim.stats = Some(SimStats::Full);
                         } else if part == "sched=rl" {
-                            sim.sched = Some(SimSched::Rl);
+                            sim.sched_flags.push(SimSched::Rl);
                         } else if part == "sched=rlaction" {
-                            sim.sched = Some(SimSched::RlAction);
+                            sim.sched_flags.push(SimSched::RlAction);
                         }
                     }
                     i += 1;
