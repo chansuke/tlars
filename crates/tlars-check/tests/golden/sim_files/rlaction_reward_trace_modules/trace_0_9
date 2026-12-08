@@ -1,0 +1,67 @@
+---------------- MODULE trace_0_9 -----------------
+\* <Init line 8, col 9 to line 8, col 13 of module rlaction_reward_trace_modules>
+STATE_1 == 
+x = 0
+
+
+\* <C line 11, col 6 to line 11, col 21 of module rlaction_reward_trace_modules>
+STATE_2 == 
+x = 3
+
+
+\* <C line 11, col 6 to line 11, col 21 of module rlaction_reward_trace_modules>
+STATE_3 == 
+x = 6
+
+
+\* <C line 11, col 6 to line 11, col 21 of module rlaction_reward_trace_modules>
+STATE_4 == 
+x = 2
+
+
+\* <C line 11, col 6 to line 11, col 21 of module rlaction_reward_trace_modules>
+STATE_5 == 
+x = 5
+
+
+\* <C line 11, col 6 to line 11, col 21 of module rlaction_reward_trace_modules>
+STATE_6 == 
+x = 1
+
+
+\* <C line 11, col 6 to line 11, col 21 of module rlaction_reward_trace_modules>
+STATE_7 == 
+x = 4
+
+
+\* <C line 11, col 6 to line 11, col 21 of module rlaction_reward_trace_modules>
+STATE_8 == 
+x = 0
+
+
+\* <C line 11, col 6 to line 11, col 21 of module rlaction_reward_trace_modules>
+STATE_9 == 
+x = 3
+
+
+\* <C line 11, col 6 to line 11, col 21 of module rlaction_reward_trace_modules>
+STATE_10 == 
+x = 6
+
+
+\* <C line 11, col 6 to line 11, col 21 of module rlaction_reward_trace_modules>
+STATE_11 == 
+x = 2
+
+
+\* <C line 11, col 6 to line 11, col 21 of module rlaction_reward_trace_modules>
+STATE_12 == 
+x = 5
+
+
+\* <C line 11, col 6 to line 11, col 21 of module rlaction_reward_trace_modules>
+STATE_13 == 
+x = 1
+
+
+=================================================
