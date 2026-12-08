@@ -98,6 +98,21 @@ impl Ctx {
             Some(cell) => matches!(cell.name, CellName::Branch) && cell.next.0.is_none(),
         }
     }
+    /// The cells innermost first, each with its name: `Some(None)` is the `@` of an
+    /// EXCEPT, `None` a nameless branch cell.
+    pub(crate) fn cells(&self) -> impl Iterator<Item = (Option<Option<SymbolRef>>, &Binding)> {
+        let mut cur = self.0.as_deref();
+        std::iter::from_fn(move || {
+            let cell = cur?;
+            cur = cell.next.0.as_deref();
+            let name = match cell.name {
+                CellName::Sym(s) => Some(Some(s)),
+                CellName::ExceptAt => Some(None),
+                CellName::Branch => None,
+            };
+            Some((name, &cell.binding))
+        })
+    }
     /// `Context.lookup(var)`: first cell whose name is `name`.
     pub(crate) fn lookup(&self, name: SymbolRef) -> Option<&Binding> {
         self.lookup_cutoff(name, false)
@@ -153,6 +168,10 @@ impl Thunk {
             return None;
         }
         (covers(ev, &cache.s0, &s0) && covers(ev, &cache.s1, &s1)).then(|| cache.value.clone())
+    }
+    /// `LazyValue.val()`: the cached value, whichever states it was computed in.
+    pub(crate) fn cached_value(&self) -> Option<Value> {
+        self.cache.lock().as_ref().map(|c| c.value.clone())
     }
     /// `getValue`: cached, or evaluate in the captured context and publish.
     pub(crate) fn force(&self, ev: &mut Ev<'_>, s0: StateRef<'_>, s1: StateRef<'_>, control: EvalControl) -> EvalResult<Value> {

@@ -2,6 +2,7 @@
 //! becomes a path on this machine, and the message of a `FileNotFoundException`.
 
 use crate::error::EvalError;
+pub(crate) use crate::error::io_message;
 use crate::eval::Ev;
 use crate::value::Value;
 use std::path::PathBuf;
@@ -14,14 +15,6 @@ pub(crate) const EISDIR: i32 = 21;
 /// (`MethodValue.java:147-169`); any kind that `modules::wrap` wraps will do.
 pub(crate) fn io_exception(message: String) -> EvalError {
     EvalError::detailed(message, None)
-}
-
-/// How the JDK builds a `FileNotFoundException`'s message: the path as the spec wrote it,
-/// then the C library's text for `errno` in parentheses (`io_util_md.c`,
-/// `throwFileNotFoundException`). The path is not made absolute, so a relative one is
-/// reported relative.
-pub(crate) fn io_message(locale: &tlars_java::Locale, path: &str, e: &std::io::Error) -> String {
-    format!("{path} ({})", tlars_java::last_error_string(e.raw_os_error().unwrap_or(0), locale))
 }
 
 /// The path argument, which `MethodValue.eval` has already cast to `StringValue`

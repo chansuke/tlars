@@ -16,8 +16,11 @@ pub(crate) mod expr;
 mod init;
 mod next;
 mod replay;
+mod rl;
+mod spec_actions;
 
 pub use alias::Aliased;
+pub use spec_actions::SpecAction;
 
 use crate::actions::ActionId;
 use crate::ctx::Ctx;

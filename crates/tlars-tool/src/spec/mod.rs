@@ -134,6 +134,8 @@ pub fn build_tool(input: ToolInput<'_>) -> Result<Tool, SpecError> {
         model_constraints: Box::new([]),
         action_constraints: Box::new([]),
         view: None,
+        rl_reward: None,
+        periodic: None,
         alias: None,
         postconditions: Box::new([]),
         possible: Box::new([]),
@@ -852,9 +854,8 @@ fn process_config(config: &ModelConfig, tool: &mut Tool, defns: &Defns, unproces
     }
     let model_constraints = named_checks(&config.constraints, tool, defns, out, "constraint")?;
     let action_constraints = named_checks(&config.action_constraints, tool, defns, out, "action constraint")?;
-    if config.rl_reward.is_some() || config.periodic.is_some() {
-        return Err(unimplemented("_RL_REWARD and _PERIODIC (M5)"));
-    }
+    tool.rl_reward = config_rl_reward(config, tool, unprocessed)?;
+    tool.periodic = config_periodic(config, tool, unprocessed)?;
     tool.possible = config_possible(config, tool, defns)?;
     let alias = config_alias(config, tool, defns, out);
     let view = config_view(config, tool, defns)?;
@@ -1609,6 +1610,35 @@ fn config_possible(config: &ModelConfig, tool: &Tool, defns: &Defns) -> Result<B
         }
     }
     Ok(checks.into())
+}
+
+/// `processRLReward` (`SpecProcessor.java:1610-1637`). The name resolves against the
+/// snapshot taken before `processConstantDefns`, so a constant-level definition is still a
+/// definition here and is accepted.
+fn config_rl_reward(config: &ModelConfig, tool: &Tool, unprocessed: &Defns) -> Result<Option<ExprId>, SpecError> {
+    let Some(name) = config.rl_reward.as_deref().filter(|s| !s.is_empty()) else { return Ok(None) };
+    let graph = tool.graph.clone();
+    let fail = |ec: Ec| SpecError::Config { ec, params: vec!["rlreward".to_string(), name.to_string()] };
+    match defn_of(unprocessed, &graph, name) {
+        None => Err(fail(Ec::TLC_CONFIG_SPECIFIED_NOT_DEFINED)),
+        Some(OpBinding::Replaced(d)) if !graph.op_def(d).params.is_empty() => Err(fail(Ec::TLC_CONFIG_ID_REQUIRES_NO_ARG)),
+        Some(OpBinding::Replaced(d)) => Ok(graph.op_def(d).body),
+        Some(_) => Err(fail(Ec::TLC_CONFIG_ID_MUST_NOT_BE_CONSTANT)),
+    }
+}
+
+/// `processPeriodic` (`SpecProcessor.java:1639-1656`), which casts what the snapshot holds
+/// to an `OpDefNode` without asking.
+fn config_periodic(config: &ModelConfig, tool: &Tool, unprocessed: &Defns) -> Result<Option<ExprId>, SpecError> {
+    let Some(name) = config.periodic.as_deref().filter(|s| !s.is_empty()) else { return Ok(None) };
+    let graph = tool.graph.clone();
+    let fail = |ec: Ec| SpecError::Config { ec, params: vec!["periodic".to_string(), name.to_string()] };
+    match defn_of(unprocessed, &graph, name) {
+        None => Err(fail(Ec::TLC_CONFIG_SPECIFIED_NOT_DEFINED)),
+        Some(OpBinding::Replaced(d)) if !graph.op_def(d).params.is_empty() => Err(fail(Ec::TLC_CONFIG_ID_REQUIRES_NO_ARG)),
+        Some(OpBinding::Replaced(d)) => Ok(graph.op_def(d).body),
+        Some(_) => Err(unimplemented("the ClassCastException of a _PERIODIC that names an overridden definition (M5)")),
+    }
 }
 
 /// `Spec.hasAlias` + `Spec.getAliasSpec` (`Spec.java:274-304`). TLC calls `getAliasSpec`

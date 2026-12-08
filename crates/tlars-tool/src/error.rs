@@ -139,6 +139,20 @@ impl EvalError {
         EvalError::from(EvalErrorData { ec: Ec::GENERAL, message: size.to_string(), loc: None, kind, params: Vec::new() })
     }
 
+    /// `new FileOutputStream(name)` failing: a `FileNotFoundException` with the path as
+    /// given and the C library's text for the error.
+    pub fn file_not_found(locale: &tlars_java::Locale, path: &str, e: &std::io::Error) -> EvalError {
+        let message = io_message(locale, path, e);
+        let kind = EvalErrorKind::Jvm { class: "java.io.FileNotFoundException" };
+        EvalError::from(EvalErrorData { ec: Ec::GENERAL, message, loc: None, kind, params: Vec::new() })
+    }
+
+    /// A `NullPointerException` TLC's own code runs into, with the JVM's helpful message.
+    pub fn null_pointer(message: String) -> EvalError {
+        let kind = EvalErrorKind::Jvm { class: "java.lang.NullPointerException" };
+        EvalError::from(EvalErrorData { ec: Ec::GENERAL, message, loc: None, kind, params: Vec::new() })
+    }
+
     pub fn unimplemented(what: String) -> EvalError {
         EvalError::from(EvalErrorData {
             ec: Ec::GENERAL,
@@ -166,3 +180,11 @@ impl From<EvalError> for Halt {
 }
 
 pub type Flow = Result<(), Halt>;
+
+/// How the JDK builds a `FileNotFoundException`'s message: the path as the spec wrote it,
+/// then the C library's text for `errno` in parentheses (`io_util_md.c`,
+/// `throwFileNotFoundException`). The path is not made absolute, so a relative one is
+/// reported relative.
+pub(crate) fn io_message(locale: &tlars_java::Locale, path: &str, e: &std::io::Error) -> String {
+    format!("{path} ({})", tlars_java::last_error_string(e.raw_os_error().unwrap_or(0), locale))
+}
