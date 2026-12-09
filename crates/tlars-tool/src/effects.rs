@@ -63,16 +63,17 @@ impl StateRandom {
 /// Nothing attached means `TLCGlobals.mainChecker == null`, which in TLC is the NPE the
 /// module turns into `TLC_MODULE_TLCGET_UNDEFINED`.
 pub trait MainChecker: Send + Sync {
-    /// `getDistinctStatesGenerated`.
-    fn distinct(&self) -> u64;
+    /// `getDistinctStatesGenerated`. `AbstractChecker`'s default, which `DFIDModelChecker`
+    /// keeps, is -1, as for the other counters.
+    fn distinct(&self) -> i64;
     /// `getStatesGenerated`.
-    fn generated(&self) -> u64;
+    fn generated(&self) -> i64;
     /// `getInitialStatesGenerated`.
-    fn initial(&self) -> u64;
+    fn initial(&self) -> i64;
     /// `getStateQueueSize`.
-    fn queue(&self) -> u64;
+    fn queue(&self) -> i64;
     /// `getProgress`, the level `TLCTrace` reports.
-    fn diameter(&self) -> u32;
+    fn diameter(&self) -> i32;
     /// `(System.currentTimeMillis() - startTime) / 1000`.
     fn duration_secs(&self) -> i64;
     /// `ModelChecker.stop()`: `theStateQueue.finishAll()`, so the workers stop dequeuing and

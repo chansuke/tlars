@@ -1,0 +1,1 @@
+The worker registers under -dfid, where the initial states have no worker and each level starts a new one.

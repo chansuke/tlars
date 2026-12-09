@@ -7,7 +7,6 @@
 //! - `err`: first writer wins (`setErrState`), everyone else observes.
 //! - `live`: behaviour graph, appended under its own lock (`synchronized(oos)` in TLC).
 
-mod threads;
 mod worker;
 
 use crate::fpset::FpSet;
@@ -107,20 +106,20 @@ struct Published {
 }
 
 impl tlars_tool::MainChecker for Published {
-    fn distinct(&self) -> u64 {
-        self.fpset.size()
+    fn distinct(&self) -> i64 {
+        self.fpset.size() as i64
     }
-    fn generated(&self) -> u64 {
-        self.initial_states.load(Relaxed) + self.stats.iter().map(|s| s.generated.load(Relaxed)).sum::<u64>()
+    fn generated(&self) -> i64 {
+        (self.initial_states.load(Relaxed) + self.stats.iter().map(|s| s.generated.load(Relaxed)).sum::<u64>()) as i64
     }
-    fn initial(&self) -> u64 {
-        self.initial_states.load(Relaxed)
+    fn initial(&self) -> i64 {
+        self.initial_states.load(Relaxed) as i64
     }
-    fn queue(&self) -> u64 {
-        self.queue.len()
+    fn queue(&self) -> i64 {
+        self.queue.len() as i64
     }
-    fn diameter(&self) -> u32 {
-        self.traces.level()
+    fn diameter(&self) -> i32 {
+        self.traces.level() as i32
     }
     /// `TLCGetSet.startTime` is the class's load time and `AbstractChecker.startTime` the
     /// checker's; tlars has one clock origin, `TLC.startTime`, which lies between them.
@@ -475,7 +474,7 @@ impl<'a> ModelChecker<'a> {
             let builder = std::thread::Builder::new().name(format!("TLCWorkerThread-{id:03}")).stack_size(self.worker_stack_bytes);
             (builder, move || worker::Worker::new(id as u16, self).run())
         });
-        threads::run(&self.queue, workers, || self.periodic_loop());
+        crate::threads::run(&*self.queue, workers, || self.periodic_loop());
     }
 
     /// `AbstractChecker.runTLC`'s main-thread loop (`:446-478`): the first progress report
@@ -1393,13 +1392,13 @@ fn eval_error_code(e: &EvalError) -> Ec {
 }
 
 /// `calculateOptimisticProbability` (`AbstractChecker.java:206-208`).
-fn optimistic_probability(distinct: u64, generated: u64) -> f64 {
+pub(crate) fn optimistic_probability(distinct: u64, generated: u64) -> f64 {
     distinct as f64 * ((generated as f64 - distinct as f64) / 2f64.powi(64))
 }
 
 /// `AbstractChecker.ProbabilityToString` (`:258-392`): the decimal form of a probability to
 /// `digits` significant digits, built from `Double.toString`.
-fn probability_to_string(val: f64, digits: usize) -> String {
+pub(crate) fn probability_to_string(val: f64, digits: usize) -> String {
     if val == 0.0 {
         return "0.0".to_string();
     }

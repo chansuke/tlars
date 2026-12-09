@@ -532,7 +532,7 @@ impl<'t> Ev<'t> {
                 // `old @@ (name :> 1)` / `old @@ (name :> 0)` appends.
                 None => counts.push((name, i32::from(held))),
             }
-            self.put_possible_counts(counts);
+            self.put_possible_counts(counts)?;
         }
         Ok(())
     }
@@ -546,7 +546,7 @@ impl<'t> Ev<'t> {
     /// a fingerprint stack trace through the expressions of `_Possible` and of the module it
     /// generated, which the shortcut has no nodes for. The run stops instead of guessing it.
     pub(crate) fn possible_counts(&mut self) -> EvalResult<Vec<(Atom, i32)>> {
-        let stored = self.tool.registers.lock().get_named(self.possible_register());
+        let stored = self.registers()?.get_named(self.possible_register());
         match stored {
             None => Ok(Vec::new()),
             Some(Value::Tuple(t)) if t.elems.is_empty() => Ok(Vec::new()),
@@ -580,10 +580,24 @@ impl<'t> Ev<'t> {
     }
 
     /// `TLCSet("s:_possible", ..)`, which with one worker writes the single register bank.
-    fn put_possible_counts(&mut self, counts: Vec<(Atom, i32)>) {
+    fn put_possible_counts(&mut self, counts: Vec<(Atom, i32)>) -> EvalResult<()> {
         let value = possible_record(counts);
         let key = self.possible_register();
-        self.tool.registers.lock().set_named(key, value);
+        self.registers()?.set_named(key, value);
+        Ok(())
+    }
+
+    /// The register bank of the worker evaluating (`IdThread.localValues` and its named
+    /// registers). A `DFIDModelChecker` has no worker while it computes the initial states
+    /// and starts a new one with empty registers for every level, so under `-dfid` what a
+    /// register holds depends on when it was written; tlars stops instead of guessing.
+    pub(crate) fn registers(&self) -> EvalResult<tlars_java::sync::MutexGuard<'_, crate::effects::Registers>> {
+        if matches!(self.tool.globals.run_mode, crate::globals::RunMode::Dfid) {
+            return Err(EvalError::unimplemented(
+                "the worker registers under -dfid, where the initial states have no worker and each level starts a new one (M5)".into(),
+            ));
+        }
+        Ok(self.tool.registers.lock())
     }
 
     /// `_Possible.KEY`, the one named register `_Track` and `_Counts` share.
