@@ -18,6 +18,7 @@ mod print;
 mod queue;
 mod session;
 mod simulate;
+mod threads;
 mod trace;
 
 pub use tlars_java::time::Clock;

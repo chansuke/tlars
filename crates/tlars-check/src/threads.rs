@@ -1,6 +1,5 @@
 //! The threads of one search: the workers and the main thread's loop.
 
-use crate::queue::StateQueue;
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::thread::Builder;
@@ -8,11 +7,23 @@ use tlars_java::sync::{Mutex, PoisonedLock};
 
 type Payload = Box<dyn Any + Send>;
 
+/// What ends a search for every thread in it, so that none waits for one that is gone:
+/// `finishAll` on BFS's state queue, the `done` flag of a DFID level.
+pub(crate) trait SearchEnd: Sync {
+    fn end(&self);
+}
+
+impl SearchEnd for crate::queue::StateQueue {
+    fn end(&self) {
+        self.finish_all();
+    }
+}
+
 /// Starts `workers`, runs `main` on this thread, and returns once every worker is done.
 /// A panic on any of these threads is a bug in tlars. It ends the search, so that no thread
 /// waits for one that is gone, and goes on to the caller with its own message. If several
 /// threads panic, the caller gets the first panic that is not a [`PoisonedLock`].
-pub(super) fn run<W: FnOnce() + Send>(queue: &StateQueue, workers: impl IntoIterator<Item = (Builder, W)>, main: impl FnOnce()) {
+pub(crate) fn run<W: FnOnce() + Send>(queue: &impl SearchEnd, workers: impl IntoIterator<Item = (Builder, W)>, main: impl FnOnce()) {
     let panics = Mutex::new(Vec::new());
     std::thread::scope(|scope| {
         end_search_after(queue, &panics, || {
@@ -35,13 +46,13 @@ pub(super) fn run<W: FnOnce() + Send>(queue: &StateQueue, workers: impl IntoIter
 
 /// Runs `body` and ends the search however it ends. A panic is recorded first, so one that
 /// another thread runs into because the search is over comes after it.
-fn end_search_after(queue: &StateQueue, panics: &Mutex<Vec<Payload>>, body: impl FnOnce()) {
+fn end_search_after(queue: &impl SearchEnd, panics: &Mutex<Vec<Payload>>, body: impl FnOnce()) {
     // `run` panics again once the threads are done, so its caller never sees what `body`
     // left half-changed.
     if let Err(payload) = catch_unwind(AssertUnwindSafe(body)) {
         panics.lock().push(payload);
     }
-    queue.finish_all();
+    queue.end();
 }
 
 #[cfg(test)]

@@ -7,7 +7,6 @@
 //! - `err`: first writer wins (`setErrState`), everyone else observes.
 //! - `live`: behaviour graph, appended under its own lock (`synchronized(oos)` in TLC).
 
-mod threads;
 mod worker;
 
 use crate::fpset::FpSet;
@@ -475,7 +474,7 @@ impl<'a> ModelChecker<'a> {
             let builder = std::thread::Builder::new().name(format!("TLCWorkerThread-{id:03}")).stack_size(self.worker_stack_bytes);
             (builder, move || worker::Worker::new(id as u16, self).run())
         });
-        threads::run(&self.queue, workers, || self.periodic_loop());
+        crate::threads::run(&*self.queue, workers, || self.periodic_loop());
     }
 
     /// `AbstractChecker.runTLC`'s main-thread loop (`:446-478`): the first progress report
