@@ -1,6 +1,8 @@
 tlc/cli/cleanup/no_effect_on_result
 tlc/cli/cleanup/with_violation
 tlc/cli/deadlock/default_reports
+tlc/cli/deadlock/dfid_honors_flag
+tlc/cli/deadlock/dfid_reports_deadlock
 tlc/cli/deadlock/flag_beats_config_true
 tlc/cli/deadlock/flag_disables
 tlc/cli/deadlock/flag_given_twice

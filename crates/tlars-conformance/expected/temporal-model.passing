@@ -551,6 +551,12 @@ tlc/temporal/levels/tlc_property_sf_only
 tlc/temporal/levels/tlc_property_state_with_enabled
 tlc/temporal/levels/tlc_property_unchanged_action_level
 tlc/temporal/levels/tlc_view_temporal
+tlc/temporal/modes/dfid_fairness_only_accepted
+tlc/temporal/modes/dfid_implied_action_checked
+tlc/temporal/modes/dfid_implied_init_checked
+tlc/temporal/modes/dfid_invariant_form_checked
+tlc/temporal/modes/dfid_rejects_tautology_before_its_own_check
+tlc/temporal/modes/dfid_rejects_temporal_property
 tlc/temporal/modes/dump_dot_actionlabels_liveness
 tlc/temporal/modes/dump_dot_liveness_holds
 tlc/temporal/modes/dump_dot_liveness_violated
