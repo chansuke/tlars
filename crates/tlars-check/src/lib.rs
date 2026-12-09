@@ -8,7 +8,6 @@
 
 mod bfs;
 mod cli;
-#[expect(dead_code, unused_variables, reason = "M5: the -dfid checker is a stub")]
 mod dfid;
 mod driver;
 mod fpset;

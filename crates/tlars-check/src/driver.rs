@@ -36,7 +36,10 @@ pub(crate) fn process(session: &Session<'_>) -> Exit {
         todo!("M3: -dumpTrace, -postCondition, -inv and -loadTrace");
     }
     let result = match &session.options.mode {
-        Mode::ModelCheck if session.options.dfid.is_some() => todo!("M5: DFID runs"),
+        Mode::ModelCheck if session.options.dfid.is_some() => {
+            out.message(Ec::TLC_MODE_MC_DFS, &banner_parameters(session).iter().map(String::as_str).collect::<Vec<_>>());
+            load_tool(session).map(|tool| crate::dfid::model_check(&tool, session))
+        }
         Mode::ModelCheck => {
             out.message(Ec::TLC_MODE_MC, &banner_parameters(session).iter().map(String::as_str).collect::<Vec<_>>());
             load_tool(session).map(|tool| crate::bfs::model_check(&tool, session))

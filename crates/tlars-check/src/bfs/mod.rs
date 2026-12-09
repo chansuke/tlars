@@ -1392,13 +1392,13 @@ fn eval_error_code(e: &EvalError) -> Ec {
 }
 
 /// `calculateOptimisticProbability` (`AbstractChecker.java:206-208`).
-fn optimistic_probability(distinct: u64, generated: u64) -> f64 {
+pub(crate) fn optimistic_probability(distinct: u64, generated: u64) -> f64 {
     distinct as f64 * ((generated as f64 - distinct as f64) / 2f64.powi(64))
 }
 
 /// `AbstractChecker.ProbabilityToString` (`:258-392`): the decimal form of a probability to
 /// `digits` significant digits, built from `Double.toString`.
-fn probability_to_string(val: f64, digits: usize) -> String {
+pub(crate) fn probability_to_string(val: f64, digits: usize) -> String {
     if val == 0.0 {
         return "0.0".to_string();
     }
