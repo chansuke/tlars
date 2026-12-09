@@ -103,9 +103,20 @@ pub fn render(ec: Ec, params: &[&str], cx: &RenderCx) -> String {
 /// disguises its own `Assert.TLCRuntimeException` as `java.lang.RuntimeException`, so the
 /// caller names the class it wants printed.
 pub fn unexpected_exception(class: &str, message: &str) -> String {
+    unexpected_exception_while("", class, message)
+}
+
+/// `MP.ECGeneralMsg(cause, throwable)`: with a non-empty `cause`, the line naming what TLC
+/// was doing replaces the hint to look at the console.
+pub fn unexpected_exception_while(cause: &str, class: &str, message: &str) -> String {
+    let doing = if cause.is_empty() {
+        "See the User Output or TLC Console for clues to what happened.".to_string()
+    } else {
+        format!("The error occurred when TLC was {cause}.")
+    };
     format!(
         "TLC threw an unexpected exception.\nThis was probably caused by an error in the spec or model.\n\
-         See the User Output or TLC Console for clues to what happened.\nThe exception was a {class}\n: {message}"
+         {doing}\nThe exception was a {class}\n: {message}"
     )
 }
 
