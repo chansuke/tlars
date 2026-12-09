@@ -112,7 +112,7 @@ fn tlc_get_eval(
     if let Value::Int(i) = vidx
         && i >= 0
     {
-        let stored = ev.tool().registers.lock().get(i as usize);
+        let stored = ev.registers()?.get(i as usize);
         return match stored {
             Some(v) => Ok(v),
             None => Err(eval_exception(ev, Ec::TLC_MODULE_TLCGET_UNDEFINED, &[&i.to_string()])),
@@ -137,7 +137,7 @@ fn tlc_get_string(ev: &mut Ev<'_>, name: Atom, s0: StateRef<'_>, control: EvalCo
         return Ok(Value::Int(s0.level() as i32));
     }
     if key.starts_with(NAMED_REGISTER_PREFIX) && key != "all:named" {
-        let stored = ev.tool().registers.lock().get_named(name);
+        let stored = ev.registers()?.get_named(name);
         return match stored {
             Some(v) => Ok(v),
             None => Err(eval_exception(ev, Ec::TLC_MODULE_TLCGET_UNDEFINED, &[&key])),
@@ -462,7 +462,7 @@ pub(crate) fn value_hash(ev: &mut Ev<'_>, v: &Value) -> EvalResult<i32> {
 /// order. Only indices worker 0 wrote appear, which with one worker is every index written.
 fn all_values(ev: &mut Ev<'_>) -> EvalResult<Value> {
     let (indexed, capacity) = {
-        let registers = ev.tool().registers.lock();
+        let registers = ev.registers()?;
         let indexed: Vec<(usize, Value)> = registers.indexed().map(|(i, v)| (i, v.clone())).collect();
         (indexed, registers.indexed_len())
     };
@@ -484,7 +484,7 @@ fn all_values(ev: &mut Ev<'_>) -> EvalResult<Value> {
 /// `ConcurrentHashMap<UniqueString, IValue>`, so the order the keys reach the `HashMap` in is
 /// that map's iteration order and not the order they were first set in.
 fn all_named_values(ev: &mut Ev<'_>) -> EvalResult<Value> {
-    let named: Vec<(Atom, Value)> = ev.tool().registers.lock().named().to_vec();
+    let named: Vec<(Atom, Value)> = ev.registers()?.named().to_vec();
     let mut registers = tlars_java::JavaConcurrentHashMap::new();
     for (name, v) in named {
         // `UniqueString.hashCode()` is `String.hashCode()` of its text (`:207-211`).
@@ -640,7 +640,7 @@ pub(crate) fn tlc_set(ev: &mut Ev<'_>, a: &[Value]) -> EvalResult<Value> {
                 "TLCSet on a numbered register before the checker exists (TLC raises a NullPointerException)".into(),
             ));
         }
-        ev.tool().registers.lock().set(i as usize, a[1].clone());
+        ev.registers()?.set(i as usize, a[1].clone());
         return Ok(Value::Bool(true));
     }
     if let Value::Str(name) = a[0] {
@@ -686,7 +686,7 @@ pub(crate) fn tlc_set(ev: &mut Ev<'_>, a: &[Value]) -> EvalResult<Value> {
             // write is dropped while the operator still answers TRUE (`:536-546`).
             _ if key.starts_with(NAMED_REGISTER_PREFIX) => {
                 if ev.tool().main_checker().is_some() || ev.tool().simulator().is_some() {
-                    ev.tool().registers.lock().set_named(name, a[1].clone());
+                    ev.registers()?.set_named(name, a[1].clone());
                 }
                 return Ok(Value::Bool(true));
             }

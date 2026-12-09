@@ -742,13 +742,13 @@ pub(crate) fn tlc_get_or_default(ev: &mut Ev<'_>, a: &[Value]) -> EvalResult<Val
     let stored = match a[0] {
         // `localValues` is a `ConcurrentHashMap<Integer, IValue>`, so a negative index is
         // simply a key nothing was ever stored under.
-        Value::Int(i) => ev.tool().registers.lock().get_i32(i),
+        Value::Int(i) => ev.registers()?.get_i32(i),
         Value::Str(name) => {
             let key = ev.tool().graph().interner().text(name).to_string();
             if !key.starts_with(NAMED_REGISTER_PREFIX) {
                 return Ok(default);
             }
-            ev.tool().registers.lock().get_named(name)
+            ev.registers()?.get_named(name)
         }
         _ => None,
     };
