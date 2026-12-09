@@ -211,10 +211,10 @@ fn tlc_get_string(ev: &mut Ev<'_>, name: Atom, s0: StateRef<'_>, control: EvalCo
         };
         return match key.as_str() {
             // `IntValue.gen(getProgress())`, an int in Java already.
-            "diameter" => Ok(Value::Int(checker.diameter() as i32)),
-            "generated" => narrow(ev, checker.generated() as i64),
-            "distinct" => narrow(ev, checker.distinct() as i64),
-            "queue" => narrow(ev, checker.queue() as i64),
+            "diameter" => Ok(Value::Int(checker.diameter())),
+            "generated" => narrow(ev, checker.generated()),
+            "distinct" => narrow(ev, checker.distinct()),
+            "queue" => narrow(ev, checker.queue()),
             "stats" => Ok(statistics(ev, checker)),
             _ => Ok(config(ev)),
         };
@@ -508,10 +508,10 @@ fn all_named_values(ev: &mut Ev<'_>) -> EvalResult<Value> {
 /// `AbstractChecker.getStatistics()` (`:683-709`).
 fn statistics(ev: &mut Ev<'_>, checker: &dyn crate::effects::MainChecker) -> Value {
     let values = vec![
-        narrow_to_int(checker.queue() as i64),
-        narrow_to_int(checker.distinct() as i64),
-        narrow_to_int(checker.initial() as i64),
-        narrow_to_int(checker.generated() as i64),
+        narrow_to_int(checker.queue()),
+        narrow_to_int(checker.distinct()),
+        narrow_to_int(checker.initial()),
+        narrow_to_int(checker.generated()),
         narrow_to_int(i64::from(checker.diameter())),
         narrow_to_int(checker.duration_secs()),
         // `Thread.currentThread() instanceof IdThread ? IdThread.GetId() : 0`, and tlars

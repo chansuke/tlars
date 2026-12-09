@@ -106,20 +106,20 @@ struct Published {
 }
 
 impl tlars_tool::MainChecker for Published {
-    fn distinct(&self) -> u64 {
-        self.fpset.size()
+    fn distinct(&self) -> i64 {
+        self.fpset.size() as i64
     }
-    fn generated(&self) -> u64 {
-        self.initial_states.load(Relaxed) + self.stats.iter().map(|s| s.generated.load(Relaxed)).sum::<u64>()
+    fn generated(&self) -> i64 {
+        (self.initial_states.load(Relaxed) + self.stats.iter().map(|s| s.generated.load(Relaxed)).sum::<u64>()) as i64
     }
-    fn initial(&self) -> u64 {
-        self.initial_states.load(Relaxed)
+    fn initial(&self) -> i64 {
+        self.initial_states.load(Relaxed) as i64
     }
-    fn queue(&self) -> u64 {
-        self.queue.len()
+    fn queue(&self) -> i64 {
+        self.queue.len() as i64
     }
-    fn diameter(&self) -> u32 {
-        self.traces.level()
+    fn diameter(&self) -> i32 {
+        self.traces.level() as i32
     }
     /// `TLCGetSet.startTime` is the class's load time and `AbstractChecker.startTime` the
     /// checker's; tlars has one clock origin, `TLC.startTime`, which lies between them.
