@@ -15,17 +15,30 @@ fn shown(ev: &mut Ev<'_>, v: &Value) -> EvalResult<String> {
     Ok(crate::value::print::ppr(ev, &flat))
 }
 
-/// Prints `v1  v2` to `ToolIO.out` and returns `v2` (`TLC.java:63-78`).
+/// Prints `v1  v2` to `ToolIO.out`, or to the `-userFile`, and returns `v2`
+/// (`TLC.java:63-78`).
 pub(crate) fn print(ev: &mut Ev<'_>, a: &[Value]) -> EvalResult<Value> {
-    let line = format!("{}  {}", shown(ev, &a[0])?, shown(ev, &a[1])?);
-    ev.out().raw(&format!("{line}\n"));
+    let line = format!("{}  {}\n", shown(ev, &a[0])?, shown(ev, &a[1])?);
+    if ev.out().has_user_output() {
+        ev.out().user_output(&line)
+    } else {
+        ev.out().raw(&line)
+    }
     Ok(a[1].clone())
 }
 
-/// Prints `v1` to `ToolIO.out` and returns TRUE (`TLC.java:86-101`).
+/// Prints `v1` to `ToolIO.out` and returns TRUE (`TLC.java:86-101`). The `-userFile` gets
+/// `ppr(toStringUnchecked("\n"))`: the newline is part of the text that is wrapped.
 pub(crate) fn print_t(ev: &mut Ev<'_>, a: &[Value]) -> EvalResult<Value> {
-    let line = shown(ev, &a[0])?;
-    ev.out().raw(&format!("{line}\n"));
+    if ev.out().has_user_output() {
+        a[0].deep_normalize(ev)?;
+        let flat = a[0].to_tlc_string_unchecked(ev)? + "\n";
+        let text = crate::value::print::ppr(ev, &flat);
+        ev.out().user_output(&text);
+    } else {
+        let line = shown(ev, &a[0])?;
+        ev.out().raw(&format!("{line}\n"));
+    }
     Ok(Value::Bool(true))
 }
 

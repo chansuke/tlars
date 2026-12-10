@@ -17,8 +17,11 @@ mod print;
 mod queue;
 mod session;
 mod simulate;
+mod state_writer;
+mod te_spec;
 mod threads;
 mod trace;
+mod usage;
 
 pub use tlars_java::time::Clock;
 pub use tlars_msg::ExitStatus;
@@ -208,10 +211,26 @@ pub fn run(inv: Invocation<'_>) -> ExitStatus {
     let (mut properties, args) = split_system_properties(&inv.args);
     properties.extend(inv.system_properties.iter().cloned());
     let no_timestamps = property_is_true(&properties, "tlc2.output.MP.noTimestamps");
-    match cli::parse(args, inv.env.host.cores) {
+    let mut fx = cli::ParseEffects::default();
+    let parsed = cli::parse(args, inv.env.host.cores, &inv.cwd, &mut fx);
+    match parsed {
         Ok(options) => {
             let stack = inv.env.worker_stack_bytes;
-            let session = session::Session::new(inv, options, properties);
+            let mut session = session::Session::new(inv, options, properties, fx.user_file);
+            use tlars_msg::Report;
+            fx.printed.iter().for_each(|line| session.reporter.raw(&format!("{line}\n")));
+            if let Err(file) = session.finish_parameters() {
+                // `FileUtil.newBFOS` prints the first line, then `printErrorMsg` the welcome
+                // line and 1102.
+                session.reporter.raw(&format!("Error: Unable to write to file {file}\n"));
+                session.reporter.message(tlars_msg::Ec::TLC_VERSION, &[VERSION]);
+                session.reporter.error(
+                    tlars_msg::Ec::WRONG_COMMANDLINE_PARAMS_TLC,
+                    &[&format!("Error: Given file name {file} for dumping states invalid.")],
+                );
+                return ExitStatus::UsageError;
+            }
+            let session = session;
             // Evaluation recurses once per nesting level; it gets a worker-sized stack so the
             // evaluator's own depth guard, not the native stack, decides when TLC's
             // StackOverflowError happens.
@@ -244,12 +263,22 @@ pub fn run(inv: Invocation<'_>) -> ExitStatus {
                 },
             );
             use tlars_msg::Report;
+            fx.printed.iter().for_each(|line| reporter.raw(&format!("{line}\n")));
             reporter.message(tlars_msg::Ec::TLC_VERSION, &[VERSION]);
             reporter.error(tlars_msg::Ec::WRONG_COMMANDLINE_PARAMS_TLC, &[&message]);
             ExitStatus::UsageError
         }
-        Err(cli::CliExit::Help) => todo!("M5: TLC.printUsage"),
+        Err(cli::CliExit::Help) => {
+            // `printUsage()` on `ToolIO.out`, then `handleParameters` returns false.
+            let mut stdout = inv.stdout;
+            fx.printed.iter().for_each(|line| _ = writeln!(stdout, "{line}"));
+            let _ = stdout.write_all(usage::text(VERSION).as_bytes());
+            let _ = stdout.flush();
+            ExitStatus::UsageError
+        }
         Err(cli::CliExit::Crash { exception }) => {
+            let mut stdout = inv.stdout;
+            fx.printed.iter().for_each(|line| _ = writeln!(stdout, "{line}"));
             let mut stderr = inv.stderr;
             let _ = writeln!(stderr, "Exception in thread \"main\" {exception}");
             ExitStatus::UsageError

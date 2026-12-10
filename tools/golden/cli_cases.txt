@@ -54,3 +54,7 @@ A.tla	B.tla
 -dump	class,foo.Bar
 -simulate	file=x
 -inv
+-userFile	no_such_directory/out.txt
+-dump	no_such_directory/states	Spec.tla
+-dump	dot	no_such_directory/states	Spec.tla
+-fpmem	100000000
