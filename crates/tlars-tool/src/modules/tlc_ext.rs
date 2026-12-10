@@ -729,6 +729,15 @@ pub(crate) fn tlc_model_value(ev: &mut Ev<'_>, a: &[Value]) -> EvalResult<Value>
     }
 }
 
+/// The `NullPointerException` of `mainChecker.getNamedValue(0, name)` while `-dfid` has no
+/// worker. The pinned TLC is compiled without local variable tables, so the JVM names the
+/// index `<parameter1>`.
+pub(crate) fn no_dfid_worker() -> EvalError {
+    EvalError::null_pointer(
+        "Cannot invoke \"tlc2.util.IdThread.getNamedRegister(util.UniqueString)\" because \"this.workers[<parameter1>]\" is null".into(),
+    )
+}
+
 /// `TLCExt.tlcGetOrDefault(vidx, defVal)` (`:425-460`), a copy of `TLCGetSet`'s register
 /// reads with every failure replaced by the default: a non-negative or negative integer
 /// index, a `"s:"`-prefixed name, or anything else all answer `defVal` when there is nothing
@@ -747,6 +756,11 @@ pub(crate) fn tlc_get_or_default(ev: &mut Ev<'_>, a: &[Value]) -> EvalResult<Val
             let key = ev.tool().graph().interner().text(name).to_string();
             if !key.starts_with(NAMED_REGISTER_PREFIX) {
                 return Ok(default);
+            }
+            // `mainChecker.getNamedValue(0, name)` off a worker thread dereferences
+            // `workers[0]`, which `-dfid` has not created before its first level.
+            if ev.dfid_has_no_worker() {
+                return Err(no_dfid_worker());
             }
             ev.registers()?.get_named(name)
         }
