@@ -972,7 +972,7 @@ impl<'t> Ev<'t> {
             ExprNode::LetIn { body, .. } => self.ast_to_live(*body, c),
             ExprNode::SubstIn { substs, body, .. } | ExprNode::APSubstIn { substs, body, .. } => {
                 let body = *body;
-                let c1 = self.subst_context(substs, c);
+                let c1 = self.subst_context(substs, c, crate::cost::CmId::DO_NOT_RECORD, None);
                 self.ast_to_live(body, &c1)
             }
             ExprNode::Label { body, .. } => self.ast_to_live(*body, c),
@@ -996,7 +996,7 @@ impl<'t> Ev<'t> {
                             let params = graph.op_def(d).params.clone();
                             let mut c1 = c.clone();
                             for (&p, a) in params.iter().zip(args.iter()) {
-                                let v = self.get_val(*a, c, false);
+                                let v = self.get_val(*a, c, false, crate::cost::CmId::DO_NOT_RECORD);
                                 c1 = c1.cons(SymbolRef::Param(p), v);
                             }
                             let body = graph.op_def(d).body.expect("a user definition has a body");

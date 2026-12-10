@@ -241,6 +241,14 @@ pub struct Ev<'t> {
     depth: u32,
     /// Monotone per-worker counter giving each parent expansion its identity.
     expansions: u64,
+    /// The `CostModel cm` argument TLC threads through every `eval`, `getInitStates`,
+    /// `getNextStates` and `enabled` call. Each of those entry points restores it on the way
+    /// out, so a callee sees what its caller had and a caller gets its own back; a call
+    /// that TLC hands another model sets it around that call only.
+    pub(crate) cm: crate::cost::CmId,
+    /// How many successors this `Ev` handed to the functor, which is how
+    /// `getNextStates(action, acts, ..)` sees that `getNextStates0` returned a copy of `s1`.
+    emitted: u64,
 }
 
 /// `new EvalException(ec, params)`: the message is `MP.getMessage(ec, params)`.
@@ -250,7 +258,61 @@ pub(crate) fn eval_exception(ev: &Ev<'_>, ec: Ec, params: &[&str]) -> EvalError 
 
 impl<'t> Ev<'t> {
     pub(crate) fn new(tool: &'t Tool, locals: &'t mut WorkerLocals, out: &'t dyn Report) -> Self {
-        Ev { tool, locals, out, depth: 0, expansions: 0 }
+        Ev { tool, locals, out, depth: 0, expansions: 0, cm: crate::cost::CmId::DO_NOT_RECORD, emitted: 0 }
+    }
+
+    /// `cm.get(expr)` under `-coverage`, otherwise `cm` itself.
+    #[inline]
+    pub(crate) fn cm_get(&self, cm: crate::cost::CmId, expr: ExprId) -> crate::cost::CmId {
+        match &self.tool.coverage {
+            None => cm,
+            Some(model) => model.get(cm, expr, &self.tool.graph, self.out, self.tool.globals.warn),
+        }
+    }
+    /// `cm.incInvocations(n)`.
+    #[inline]
+    pub(crate) fn cm_add(&self, cm: crate::cost::CmId, n: u64) {
+        if let Some(model) = &self.tool.coverage {
+            model.add(cm, n);
+        }
+    }
+    /// `cm.incSecondary(n)`.
+    #[inline]
+    pub(crate) fn cm_add_secondary(&self, cm: crate::cost::CmId, n: u64) {
+        if let Some(model) = &self.tool.coverage {
+            model.add_secondary(cm, n);
+        }
+    }
+    /// `cm.getRoot()`.
+    pub(crate) fn cm_root(&self, cm: crate::cost::CmId) -> crate::cost::CmId {
+        self.tool.coverage.as_ref().map_or(cm, |model| model.root(cm))
+    }
+    /// `cm.getSubst(subst)` for the substitution at `index` of the `SubstInNode` `subst_in`.
+    pub(crate) fn cm_subst(&self, cm: crate::cost::CmId, subst_in: ExprId, index: usize) -> crate::cost::CmId {
+        self.tool.coverage.as_ref().map_or(cm, |model| model.subst(cm, (subst_in, index as u32)))
+    }
+    /// Runs `f` with `cm` as the cost model, as a TLC call that passes another model does.
+    #[inline]
+    pub(crate) fn with_cm<R>(&mut self, cm: crate::cost::CmId, f: impl FnOnce(&mut Self) -> R) -> R {
+        let saved = std::mem::replace(&mut self.cm, cm);
+        let r = f(self);
+        self.cm = saved;
+        r
+    }
+    /// `Action.cm` of the initial predicate `index`.
+    pub(crate) fn init_cm(&self, index: usize) -> crate::cost::CmId {
+        self.tool.coverage.as_ref().map_or(crate::cost::CmId::DO_NOT_RECORD, |m| m.init[index])
+    }
+    /// `Action.cm` of a next-state action.
+    pub(crate) fn next_cm(&self, action: ActionId) -> crate::cost::CmId {
+        self.tool.coverage.as_ref().map_or(crate::cost::CmId::DO_NOT_RECORD, |m| m.next[action.index()])
+    }
+    /// The successors handed to the functor so far.
+    pub(crate) fn emitted(&self) -> u64 {
+        self.emitted
+    }
+    pub(crate) fn note_emitted(&mut self) {
+        self.emitted += 1;
     }
 
     pub fn tool(&self) -> &'t Tool {
@@ -319,9 +381,15 @@ impl<'t> Ev<'t> {
                 let check = &self.tool.model_constraints[i];
                 (check.expr, check.ctx.clone())
             };
-            if !self.is_valid_in(expr, &ctx, crate::state::StateRef::Full(s), crate::state::StateRef::Empty)? {
+            let cm = self.tool.coverage.as_ref().map_or(crate::cost::CmId::DO_NOT_RECORD, |m| m.model_constraints[i]);
+            let holds = self.is_valid_in(expr, &ctx, crate::state::StateRef::Full(s), crate::state::StateRef::Empty, cm)?;
+            // `isInModel(constraint, state)`: a rejection counts as an invocation, a pass as
+            // a secondary count.
+            if !holds {
+                self.cm_add(cm, 1);
                 return Ok(false);
             }
+            self.cm_add_secondary(cm, 1);
         }
         self.track_possible(false, crate::state::StateRef::Full(s), crate::state::StateRef::Empty)?;
         Ok(true)
@@ -334,9 +402,13 @@ impl<'t> Ev<'t> {
                 let check = &self.tool.action_constraints[i];
                 (check.expr, check.ctx.clone())
             };
-            if !self.is_valid_in(expr, &ctx, crate::state::StateRef::Full(s0), crate::state::StateRef::Full(s1))? {
+            let cm = self.tool.coverage.as_ref().map_or(crate::cost::CmId::DO_NOT_RECORD, |m| m.action_constraints[i]);
+            let holds = self.is_valid_in(expr, &ctx, crate::state::StateRef::Full(s0), crate::state::StateRef::Full(s1), cm)?;
+            if !holds {
+                self.cm_add(cm, 1);
                 return Ok(false);
             }
+            self.cm_add_secondary(cm, 1);
         }
         self.track_possible(true, crate::state::StateRef::Full(s0), crate::state::StateRef::Full(s1))?;
         Ok(true)
@@ -475,13 +547,35 @@ impl<'t> Ev<'t> {
         }
         Ok(min_vals)
     }
+    /// `action.cm.incInvocations(n)` under `-coverage`: `Worker.addElement` counts each
+    /// successor it is handed, and `getNextStates(action, state)` all the successors it
+    /// returns.
+    pub fn coverage_generated(&self, action: ActionId, n: u64) {
+        self.cm_add(self.next_cm(action), n);
+    }
+    /// `action.cm.incSecondary()` under `-coverage`: a successor not seen before.
+    pub fn coverage_distinct(&self, action: ActionId) {
+        self.cm_add_secondary(self.next_cm(action), 1);
+    }
+    /// `odn.count(succState.lookup(name))` for every variable of a new state under
+    /// `-coverage` (`Worker.addElement`), each value by its fingerprint.
+    pub fn coverage_count_variables(&mut self, s: &State) -> EvalResult<()> {
+        let Some(model) = &self.tool.coverage else { return Ok(()) };
+        for i in 0..s.len() {
+            let v = s.get(self.tool.vars().slot(i)).clone();
+            let fp = v.fingerprint(self, self.tool.fp64.new_fp())?;
+            model.count_variable(i, fp.raw());
+        }
+        Ok(())
+    }
     /// One INVARIANT, `Ok(false)` = violated.
     pub fn check_invariant(&mut self, id: CheckId<Invariant>, s: &State) -> EvalResult<bool> {
         let (expr, ctx) = {
             let check = &self.tool.invariants[id.index()];
             (check.expr, check.ctx.clone())
         };
-        self.is_valid_in(expr, &ctx, crate::state::StateRef::Full(s), crate::state::StateRef::Empty)
+        let cm = self.tool.coverage.as_ref().map_or(crate::cost::CmId::DO_NOT_RECORD, |m| m.invariants[id.index()]);
+        self.is_valid_in(expr, &ctx, crate::state::StateRef::Full(s), crate::state::StateRef::Empty, cm)
     }
     /// One implied action `[][A]_v`, checked for every successor, seen or not.
     pub fn check_implied_action(&mut self, id: CheckId<ImpliedAction>, s0: &State, s1: &State) -> EvalResult<bool> {
@@ -489,14 +583,16 @@ impl<'t> Ev<'t> {
             let check = &self.tool.implied_actions[id.index()];
             (check.expr, check.ctx.clone())
         };
-        self.is_valid_in(expr, &ctx, crate::state::StateRef::Full(s0), crate::state::StateRef::Full(s1))
+        let cm = self.tool.coverage.as_ref().map_or(crate::cost::CmId::DO_NOT_RECORD, |m| m.implied_actions[id.index()]);
+        self.is_valid_in(expr, &ctx, crate::state::StateRef::Full(s0), crate::state::StateRef::Full(s1), cm)
     }
     pub fn check_implied_init(&mut self, id: CheckId<ImpliedInit>, s: &State) -> EvalResult<bool> {
         let (expr, ctx) = {
             let check = &self.tool.implied_inits[id.index()];
             (check.expr, check.ctx.clone())
         };
-        self.is_valid_in(expr, &ctx, crate::state::StateRef::Full(s), crate::state::StateRef::Empty)
+        let cm = self.tool.coverage.as_ref().map_or(crate::cost::CmId::DO_NOT_RECORD, |m| m.implied_inits[id.index()]);
+        self.is_valid_in(expr, &ctx, crate::state::StateRef::Full(s), crate::state::StateRef::Empty, cm)
     }
     /// `_Possible!_Track(expr, name)` for the constraints `processConfigPossible` wires in
     /// after the cfg's own (`_Possible.tla`): evaluate the predicate and record it in the
@@ -706,15 +802,17 @@ impl<'t> Ev<'t> {
         self.tool.postcondition_error.clone().filter(|e| matches!(e.kind, crate::error::EvalErrorKind::Unimplemented))
     }
 
-    /// `Tool.isValid(action, s0, s1)`: the predicate must be a boolean.
+    /// `Tool.isValid(action, s0, s1)`: the predicate must be a boolean. It is evaluated
+    /// under the action's model `cm`.
     fn is_valid_in(
         &mut self,
         expr: ExprId,
         ctx: &crate::ctx::Ctx,
         s0: crate::state::StateRef<'_>,
         s1: crate::state::StateRef<'_>,
+        cm: crate::cost::CmId,
     ) -> EvalResult<bool> {
-        match self.eval(expr, ctx, s0, s1, EvalControl::CLEAR)? {
+        match self.with_cm(cm, |ev| ev.eval(expr, ctx, s0, s1, EvalControl::CLEAR))? {
             crate::value::Value::Bool(b) => Ok(b),
             _ => {
                 let graph = &self.tool.graph;

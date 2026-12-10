@@ -30,11 +30,13 @@ impl<'t> Ev<'t> {
         let count = self.tool.actions.len();
         for i in 0..count {
             let id = self.tool.actions[i].id();
-            let mut sink = NextMatch { want: fp, found: None };
+            let mut sink = NextMatch { want: fp, found: None, generated: 0 };
             match self.next_states_of(pred, id, &mut sink) {
                 Ok(()) | Err(Halt::Stop) => {}
                 Err(Halt::Eval(e)) => return Err(e),
             }
+            // `getNextStates(action, state)`: `action.cm.incInvocations(nss.size())`.
+            self.coverage_generated(id, sink.generated);
             if let Some((state, action)) = sink.found {
                 return Ok(Some(StateInfo { state, action: Some(action), fp: None }));
             }
@@ -51,11 +53,12 @@ impl<'t> Ev<'t> {
         let count = self.tool.actions.len();
         for i in 0..count {
             let id = self.tool.actions[i].id();
-            let mut sink = PartialMatch { want: target, found: None };
+            let mut sink = PartialMatch { want: target, found: None, generated: 0 };
             match self.next_states_of(pred, id, &mut sink) {
                 Ok(()) | Err(Halt::Stop) => {}
                 Err(Halt::Eval(e)) => return Err(e),
             }
+            self.coverage_generated(id, sink.generated);
             if let Some(state) = sink.found.take() {
                 return Ok(Some((state, id)));
             }
@@ -73,11 +76,12 @@ impl<'t> Ev<'t> {
         let count = self.tool.actions.len();
         for i in 0..count {
             let id = self.tool.actions[i].id();
-            let mut sink = Contains { want: &target, found: false };
+            let mut sink = Contains { want: &target, found: false, generated: 0 };
             match self.next_states_of(s0, id, &mut sink) {
                 Ok(()) | Err(Halt::Stop) => {}
                 Err(Halt::Eval(e)) => return Err(e),
             }
+            self.coverage_generated(id, sink.generated);
             if sink.found {
                 return Ok(Some(id));
             }
@@ -136,10 +140,13 @@ impl<'t> Ev<'t> {
 struct Contains<'a> {
     want: &'a PartialState,
     found: bool,
+    /// `nss.size()`.
+    generated: u64,
 }
 
 impl NextSink for Contains<'_> {
     fn add_next(&mut self, ev: &mut Ev<'_>, _s0: &State, _action: ActionId, s1: &PartialState) -> Flow {
+        self.generated += 1;
         if !self.found && ev.states_match(s1, self.want) {
             self.found = true;
         }
@@ -168,10 +175,13 @@ impl InitSink for InitMatch {
 struct PartialMatch<'a> {
     want: &'a PartialState,
     found: Option<PartialState>,
+    /// `nss.size()`.
+    generated: u64,
 }
 
 impl NextSink for PartialMatch<'_> {
     fn add_next(&mut self, ev: &mut Ev<'_>, _s0: &State, _action: ActionId, s1: &PartialState) -> Flow {
+        self.generated += 1;
         if self.found.is_none() && ev.states_match(s1, self.want) {
             self.found = Some(s1.copy());
         }
@@ -184,10 +194,13 @@ impl NextSink for PartialMatch<'_> {
 struct NextMatch {
     want: Fp,
     found: Option<(State, ActionId)>,
+    /// `nss.size()`.
+    generated: u64,
 }
 
 impl NextSink for NextMatch {
     fn add_next(&mut self, ev: &mut Ev<'_>, _s0: &State, action: ActionId, s1: &PartialState) -> Flow {
+        self.generated += 1;
         let Some(state) = ev.complete(s1) else { return Ok(()) };
         // TLC generates every successor of the action and then picks the first match, so
         // the RandomElement draws of the later successors still happen.

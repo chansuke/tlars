@@ -43,7 +43,9 @@ impl<'t> Ev<'t> {
     /// `Tool.eval(expr, c, s0, s1, control)`.
     pub fn eval(&mut self, expr: ExprId, c: &Ctx, s0: StateRef<'_>, s1: StateRef<'_>, control: EvalControl) -> EvalResult<Value> {
         self.enter(expr)?;
+        let cm = self.cm;
         let r = self.eval_impl(expr, c, s0, s1, control);
+        self.cm = cm;
         self.leave(r.as_ref().err().map(|e| &e.kind));
         r
     }
@@ -52,7 +54,10 @@ impl<'t> Ev<'t> {
     fn eval_impl(&mut self, expr: ExprId, c: &Ctx, s0: StateRef<'_>, s1: StateRef<'_>, control: EvalControl) -> EvalResult<Value> {
         let graph = &self.tool().graph;
         match graph.expr(expr) {
-            ExprNode::OpAppl { op, args, bound, .. } => self.eval_appl(expr, *op, args, bound.as_deref(), c, s0, s1, control),
+            ExprNode::OpAppl { op, args, bound, .. } => {
+                self.cm = self.cm_get(self.cm, expr);
+                self.eval_appl(expr, *op, args, bound.as_deref(), c, s0, s1, control)
+            }
             ExprNode::Label { body, .. } => self.eval(*body, c, s0, s1, control),
             ExprNode::LetIn { defs, body, .. } => {
                 // `evalImplLetInKind`: 0-arity definitions become lazy values over the context
@@ -62,15 +67,20 @@ impl<'t> Ev<'t> {
                     let def = graph.op_def(d);
                     if def.params.is_empty() {
                         let body = def.body.expect("a LET definition has a body");
-                        c1 = c1.cons(SymbolRef::OpDef(d), Binding::Thunk(Thunk::new(body, c1.clone(), true)));
+                        let cm = self.cm_get(self.cm, body);
+                        c1 = c1.cons(SymbolRef::OpDef(d), Binding::Thunk(Thunk::with_cm(body, c1.clone(), true, cm)));
                     }
                 }
                 self.eval(*body, &c1, s0, s1, control)
             }
+            // `evalImplSubstInKind` takes each thunk's model from `cm.getSubst(sub)`,
+            // `evalImplApSubstInKind` from `cm`.
             ExprNode::SubstIn { substs, body, .. } | ExprNode::APSubstIn { substs, body, .. } => {
+                let subst_in = matches!(graph.expr(expr), ExprNode::SubstIn { .. });
                 let mut c1 = c.clone();
-                for sub in substs.iter() {
-                    let val = self.get_val(sub.expr, c, true);
+                for (i, sub) in substs.iter().enumerate() {
+                    let cm = if subst_in { self.cm_subst(self.cm, expr, i) } else { self.cm };
+                    let val = self.get_val(sub.expr, c, true, cm);
                     c1 = c1.cons(SymbolRef::Decl(sub.decl), val);
                 }
                 self.eval(*body, &c1, s0, s1, control)
@@ -97,16 +107,16 @@ impl<'t> Ev<'t> {
     ) -> EvalResult<Binding> {
         match arg {
             ExprOrOpArg::Expr(e) => Ok(Binding::Value(self.eval(e, c, s0, s1, control)?)),
-            ExprOrOpArg::OpArg(_) => Ok(self.get_val(arg, c, false)),
+            ExprOrOpArg::OpArg(_) => Ok(self.get_val(arg, c, false, crate::cost::CmId::DO_NOT_RECORD)),
             ExprOrOpArg::Absent => unreachable!("only CASE's OTHER guard is absent"),
         }
     }
 
     /// `getVal`: an expression argument is passed by name, an operator argument as what it
-    /// names.
-    pub(crate) fn get_val(&mut self, arg: ExprOrOpArg, c: &Ctx, cachable: bool) -> Binding {
+    /// names. A thunk counts into `cm.get(expr)`.
+    pub(crate) fn get_val(&mut self, arg: ExprOrOpArg, c: &Ctx, cachable: bool, cm: crate::cost::CmId) -> Binding {
         match arg {
-            ExprOrOpArg::Expr(e) => Binding::Thunk(Thunk::new(e, c.clone(), cachable)),
+            ExprOrOpArg::Expr(e) => Binding::Thunk(Thunk::with_cm(e, c.clone(), cachable, self.cm_get(cm, e))),
             ExprOrOpArg::OpArg(sym) => match self.lookup(sym, c, StateRef::Empty, false) {
                 Resolved::Binding(b) => b,
                 Resolved::Value(v) => Binding::Value(v),
@@ -181,18 +191,19 @@ impl<'t> Ev<'t> {
         let params = &self.tool().graph.thm(thm).params;
         let mut c1 = c.clone();
         for (&p, &arg) in params.iter().zip(args) {
-            let val = self.get_val(arg, c, true);
+            let val = self.get_val(arg, c, true, crate::cost::CmId::DO_NOT_RECORD);
             c1 = c1.cons(SymbolRef::Param(p), val);
         }
         c1
     }
 
-    /// `getOpContext`: bind params to call-by-name thunks over `c`.
-    pub(crate) fn op_context(&mut self, def: OpDefId, args: &[ExprOrOpArg], c: &Ctx, cachable: bool) -> Ctx {
+    /// `getOpContext`: bind params to call-by-name thunks over `c`, which count into `cm`'s
+    /// children.
+    pub(crate) fn op_context(&mut self, def: OpDefId, args: &[ExprOrOpArg], c: &Ctx, cachable: bool, cm: crate::cost::CmId) -> Ctx {
         let params = &self.tool().graph.op_def(def).params;
         let mut c1 = c.clone();
         for (&p, &arg) in params.iter().zip(args) {
-            let val = self.get_val(arg, c, cachable);
+            let val = self.get_val(arg, c, cachable, cm);
             c1 = c1.cons(SymbolRef::Param(p), val);
         }
         c1
@@ -217,7 +228,7 @@ impl<'t> Ev<'t> {
             return Err(EvalError::unimplemented(format!("the TLA+ fallback of the Java method behind {name} (M3 unit 6)")));
         };
         let body = self.tool().graph.op_def(d).body.expect("an overridden definition has a body");
-        let c1 = self.op_context(d, args, c, true);
+        let c1 = self.op_context(d, args, c, true, self.cm);
         self.eval(body, &c1, s0, s1, control)
     }
 
@@ -234,6 +245,9 @@ impl<'t> Ev<'t> {
         s1: StateRef<'_>,
         control: EvalControl,
     ) -> EvalResult<Value> {
+        // `cm = cm.getAndIncrement(expr)`.
+        self.cm = self.cm_get(self.cm, expr);
+        self.cm_add(self.cm, 1);
         let graph = &self.tool().graph;
         let mut builtin = self.builtin(op);
         if builtin.is_none() {
@@ -246,7 +260,7 @@ impl<'t> Ev<'t> {
                         builtin = self.builtin(SymbolRef::OpDef(d));
                     } else {
                         let body = def.body.expect("a user definition has a body");
-                        let c1 = self.op_context(d, args, c, true);
+                        let c1 = self.op_context(d, args, c, true, self.cm);
                         return self.eval(body, &c1, s0, s1, control);
                     }
                 }
@@ -431,18 +445,26 @@ impl<'t> Ev<'t> {
                     }
                 }
             }
+            // Each arm counts into `cm.get(pairNode)`; reaching OTHER moves `cm` itself there.
             Builtin::Case => {
                 let mut other = None;
                 for a in args {
                     let pair = a.expect_expr();
                     let ExprNode::OpAppl { args: pair_args, .. } = graph.expr(pair) else { unreachable!("CASE arms are $Pair") };
                     match pair_args[0] {
-                        ExprOrOpArg::Absent => other = Some(pair_args[1].expect_expr()),
+                        ExprOrOpArg::Absent => {
+                            other = Some(pair_args[1].expect_expr());
+                            self.cm = self.cm_get(self.cm, pair);
+                        }
                         guard => {
                             let guard = guard.expect_expr();
-                            let v = self.eval(guard, c, s0, s1, control)?;
+                            let arm_cm = self.cm_get(self.cm, pair);
+                            let v = self.with_cm(arm_cm, |ev| ev.eval(guard, c, s0, s1, control))?;
                             match v {
-                                Value::Bool(true) => return self.eval(pair_args[1].expect_expr(), c, s0, s1, control),
+                                Value::Bool(true) => {
+                                    let arm = pair_args[1].expect_expr();
+                                    return self.with_cm(arm_cm, |ev| ev.eval(arm, c, s0, s1, control));
+                                }
                                 Value::Bool(false) => {}
                                 _ => {
                                     let reason = format!(
@@ -561,6 +583,7 @@ impl<'t> Ev<'t> {
                         env: Closure::capture(c, s0, s1, control)?,
                         converted: std::sync::OnceLock::new(),
                         source: crate::value::Source::none(),
+                        cm: crate::cost::CmCell::of(self.cm),
                     })));
                 }
                 let is_norm = in_val.is_normalized();
@@ -592,7 +615,7 @@ impl<'t> Ev<'t> {
                         vals.push(elem)?;
                     }
                 }
-                Ok(self.set_source(expr, Value::set_enum_of(vals.into_vec(), is_norm)))
+                Ok(self.set_source(expr, Value::set_enum_of(vals.into_vec(), is_norm).with_cm(self.cm)))
             }
             // `{e : x \in S}`: always eager, and the result keeps the order the body
             // produced (`Tool.java:2436-2449`).
@@ -605,7 +628,7 @@ impl<'t> Ev<'t> {
                     let v = self.eval(body, &c1, s0, s1, control)?;
                     vals.push(v)?;
                 }
-                Ok(self.set_source(expr, Value::set_enum(vals.into_vec())))
+                Ok(self.set_source(expr, Value::set_enum(vals.into_vec()).with_cm(self.cm)))
             }
             // The eager form is the receiver's, so TLC swaps the operands when only the
             // right one reduces: `SUBSET {} \cup {1}` is built from `{1}`
@@ -616,7 +639,7 @@ impl<'t> Ev<'t> {
                 let result = match builtin {
                     Builtin::Cup if a1.is_reducible() => a1.cup(self, &a2),
                     Builtin::Cup if a2.is_reducible() => a2.cup(self, &a1),
-                    Builtin::Cup => Ok(crate::value::lazy_cup(a1, a2)),
+                    Builtin::Cup => Ok(crate::value::lazy_cup(a1, a2).with_cm(self.cm)),
                     Builtin::Cap if a1.is_reducible() => a1.cap(self, &a2),
                     Builtin::Cap if a2.is_reducible() => a2.cap(self, &a1),
                     Builtin::Cap => Ok(crate::value::lazy_cap(a1, a2)),
@@ -640,7 +663,7 @@ impl<'t> Ev<'t> {
             }
             Builtin::Subset => {
                 let v = self.eval(arg(0), c, s0, s1, control)?;
-                Ok(self.set_source(expr, crate::value::subset(v)))
+                Ok(self.set_source(expr, crate::value::subset(v).with_cm(self.cm)))
             }
             Builtin::Union => {
                 let v = self.eval(arg(0), c, s0, s1, control)?;
@@ -651,12 +674,12 @@ impl<'t> Ev<'t> {
                 for i in 0..args.len() {
                     sets.push(self.eval(arg(i), c, s0, s1, control)?);
                 }
-                Ok(self.set_source(expr, crate::value::set_of_tuples(sets)))
+                Ok(self.set_source(expr, crate::value::set_of_tuples(sets).with_cm(self.cm)))
             }
             Builtin::SetOfFcns => {
                 let domain = self.eval(arg(0), c, s0, s1, control)?;
                 let range = self.eval(arg(1), c, s0, s1, control)?;
-                Ok(self.set_source(expr, crate::value::set_of_fcns(domain, range)))
+                Ok(self.set_source(expr, crate::value::set_of_fcns(domain, range).with_cm(self.cm)))
             }
             Builtin::SetOfRcds => {
                 let mut names = Vec::with_capacity(args.len());
@@ -664,23 +687,25 @@ impl<'t> Ev<'t> {
                 for i in 0..args.len() {
                     let (name, set) = pair(graph, arg(i));
                     names.push(self.field_name(name));
-                    sets.push(self.eval(set, c, s0, s1, control)?);
+                    let cm = self.cm_get(self.cm, arg(i));
+                    sets.push(self.with_cm(cm, |ev| ev.eval(set, c, s0, s1, control))?);
                 }
-                crate::value::set_of_rcds(self, names, sets).map(|v| self.set_source(expr, v))
+                let cm = self.cm;
+                crate::value::set_of_rcds(self, names, sets).map(|v| self.set_source(expr, v.with_cm(cm)))
             }
             Builtin::SetEnumerate => {
                 let mut elems = Vec::with_capacity(args.len());
                 for i in 0..args.len() {
                     elems.push(self.eval(arg(i), c, s0, s1, control)?);
                 }
-                Ok(self.set_source(expr, Value::set_enum(elems)))
+                Ok(self.set_source(expr, Value::set_enum(elems).with_cm(self.cm)))
             }
             Builtin::Tuple => {
                 let mut elems = Vec::with_capacity(args.len());
                 for i in 0..args.len() {
                     elems.push(self.eval(arg(i), c, s0, s1, control)?);
                 }
-                Ok(self.set_source(expr, Value::tuple(elems)))
+                Ok(self.set_source(expr, Value::tuple(elems).with_cm(self.cm)))
             }
             Builtin::RcdConstructor => {
                 let mut names = Vec::with_capacity(args.len());
@@ -688,9 +713,10 @@ impl<'t> Ev<'t> {
                 for i in 0..args.len() {
                     let (name, value) = pair(graph, arg(i));
                     names.push(self.field_name(name));
-                    vals.push(self.eval(value, c, s0, s1, control)?);
+                    let cm = self.cm_get(self.cm, arg(i));
+                    vals.push(self.with_cm(cm, |ev| ev.eval(value, c, s0, s1, control))?);
                 }
-                Ok(self.set_source(expr, Value::Record(Value::record_arc(names, vals, false))))
+                Ok(self.set_source(expr, Value::Record(Value::record_arc(names, vals, false)).with_cm(self.cm)))
             }
             Builtin::RcdSelect => {
                 let rval = self.eval(arg(0), c, s0, s1, control)?;
@@ -758,6 +784,7 @@ impl<'t> Ev<'t> {
                     excepts: Box::new([]),
                     converted: std::sync::OnceLock::new(),
                     source: crate::value::Source::none(),
+                    cm: crate::cost::CmCell::of(self.cm),
                 });
                 // The lambda carries its source while `evalAppl` still holds it, so the
                 // eager conversion below wraps a failure; `CallStackTool.eval` then hands
@@ -776,9 +803,13 @@ impl<'t> Ev<'t> {
                 for i in 1..args.len() {
                     let (lhs_node, rhs_node) = pair(graph, arg(i));
                     let ExprNode::OpAppl { args: cmpts, .. } = graph.expr(lhs_node) else { unreachable!("an EXCEPT path is $Seq") };
+                    // The path counts into `cm.get(pairNode).get(pairArgs[0])`, the new value
+                    // into `cm.get(pairNode)`.
+                    let pair_cm = self.cm_get(self.cm, arg(i));
+                    let path_cm = self.cm_get(pair_cm, lhs_node);
                     let mut lhs = Vec::with_capacity(cmpts.len());
                     for &cmpt in cmpts.iter() {
-                        lhs.push(self.eval(cmpt.expect_expr(), c, s0, s1, control)?);
+                        lhs.push(self.with_cm(path_cm, |ev| ev.eval(cmpt.expect_expr(), c, s0, s1, control))?);
                     }
                     match result.select_path(self, &lhs)? {
                         None => {
@@ -787,7 +818,7 @@ impl<'t> Ev<'t> {
                         }
                         Some(at_val) => {
                             let c1 = c.cons_except_at(at_val);
-                            let rhs = self.eval(rhs_node, &c1, s0, s1, control)?;
+                            let rhs = self.with_cm(pair_cm, |ev| ev.eval(rhs_node, &c1, s0, s1, control))?;
                             let mut ex = Except::new(lhs, rhs);
                             result = result.take_except(self, &mut ex)?;
                         }
@@ -1169,7 +1200,7 @@ impl<'t> Ev<'t> {
         let graph = &self.tool().graph;
         match graph.expr(expr) {
             ExprNode::SubstIn { substs, body, .. } | ExprNode::APSubstIn { substs, body, .. } => {
-                let c1 = self.subst_context(substs, c);
+                let c1 = self.subst_context(substs, c, crate::cost::CmId::DO_NOT_RECORD, None);
                 self.get_var(*body, &c1, cutoff)
             }
             ExprNode::LetIn { defs, body, .. } => {
@@ -1195,7 +1226,7 @@ impl<'t> Ev<'t> {
         let graph = &self.tool().graph;
         match graph.expr(expr) {
             ExprNode::SubstIn { substs, body, .. } | ExprNode::APSubstIn { substs, body, .. } => {
-                let c1 = self.subst_context(substs, c);
+                let c1 = self.subst_context(substs, c, crate::cost::CmId::DO_NOT_RECORD, None);
                 self.get_primed_var(*body, &c1, cutoff)
             }
             ExprNode::LetIn { defs, body, .. } => {
@@ -1223,11 +1254,23 @@ impl<'t> Ev<'t> {
         }
     }
 
-    /// `getVal` for every substitution, consed over the *outer* context.
-    pub(crate) fn subst_context(&mut self, substs: &[tlars_sany::graph::Subst], c: &Ctx) -> Ctx {
+    /// `getVal` for every substitution, consed over the *outer* context. Under a
+    /// `SubstInNode` (`subst_in`) each thunk counts into `cm.getSubst(subst)`, under an
+    /// `APSubstInNode` into `cm` itself.
+    pub(crate) fn subst_context(
+        &mut self,
+        substs: &[tlars_sany::graph::Subst],
+        c: &Ctx,
+        cm: crate::cost::CmId,
+        subst_in: Option<ExprId>,
+    ) -> Ctx {
         let mut c1 = c.clone();
-        for sub in substs {
-            let val = self.get_val(sub.expr, c, false);
+        for (i, sub) in substs.iter().enumerate() {
+            let cm = match subst_in {
+                Some(node) => self.cm_subst(cm, node, i),
+                None => cm,
+            };
+            let val = self.get_val(sub.expr, c, false, cm);
             c1 = c1.cons(SymbolRef::Decl(sub.decl), val);
         }
         c1
@@ -1361,7 +1404,7 @@ impl<'t> Ev<'t> {
             ExprNode::SubstIn { substs, body, .. } | ExprNode::APSubstIn { substs, body, .. } => {
                 let mut c1 = c.clone();
                 for sub in substs.iter() {
-                    let val = self.get_val(sub.expr, c, true);
+                    let val = self.get_val(sub.expr, c, true, crate::cost::CmId::DO_NOT_RECORD);
                     c1 = c1.cons(SymbolRef::Decl(sub.decl), val);
                 }
                 self.level_bound(*body, &c1)
