@@ -20,6 +20,14 @@ thread_local! {
     static INTERNER: RefCell<Option<Arc<Interner>>> = const { RefCell::new(None) };
     /// The load's [`crate::Host`], and how often a fixed clock has been read.
     static HOST: RefCell<Option<(crate::Host, i64)>> = const { RefCell::new(None) };
+    /// `ParameterizedSpecObj.params` as `findOrCreateParsedUnit` reads it: the modules
+    /// `-postCondition`, `-inv`, `-loadTrace` and `-dumpTrace` add to the root's EXTENDS.
+    static EXTRA_ROOT_EXTENDS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Sets the modules this thread's parser adds to the root module's EXTENDS.
+pub(crate) fn set_extra_root_extends(modules: Vec<String>) {
+    EXTRA_ROOT_EXTENDS.with(|m| *m.borrow_mut() = modules);
 }
 
 /// Sets what this thread's parser reads as the time and the temporary directory.
@@ -1389,11 +1397,17 @@ impl LogLevel {
 #[derive(Default)]
 pub(crate) struct SanyOutput {
     pub(crate) messages: Vec<(LogLevel, String)>,
+    /// `SilentSanyOutput`: records and prints nothing.
+    silent: bool,
 }
 
 impl SanyOutput {
     pub(crate) fn new_0() -> J<SanyOutput> {
         J::new(SanyOutput::default())
+    }
+    /// `new SilentSanyOutput()`.
+    pub(crate) fn silent() -> J<SanyOutput> {
+        J::new(SanyOutput { messages: Vec::new(), silent: true })
     }
 }
 
@@ -1411,6 +1425,9 @@ impl J<SanyOutput> {
     }
     /// Keeps the message, and prints it as TLC's `SimpleSanyOutput(ToolIO.out, INFO)` does.
     fn record(&self, level: LogLevel, message: String) {
+        if self.jread(|o| o.silent) {
+            return;
+        }
         if !matches!(level, LogLevel::Trace | LogLevel::Debug) {
             super::load::console(super::load::ConsoleLine::Log(message.clone()));
         }
@@ -1842,6 +1859,57 @@ impl J<SemanticNodeObj> {
 // ---- tla2sany.modanalyzer: hand-written members ----
 
 impl J<SpecObj> {
+    /// `ParameterizedSpecObj.findOrCreateParsedUnit` (`ParameterizedSpecObj.java:73-125`):
+    /// `SpecObj`'s own, then, for the root module's parse unit, each extra module added to
+    /// its EXTENDS in the order TLC's parameters list them.
+    pub(crate) fn findOrCreateParsedUnit(
+        &self,
+        name: JStr,
+        errors: J<Errors>,
+        first_call: bool,
+        out: J<SanyOutput>,
+    ) -> JResult<J<ParseUnit>> {
+        let mut parse_unit: J<ParseUnit> = self.jread(|o| o.parseUnitContext.clone()).get(name.clone());
+        if parse_unit.is_null() {
+            let root = self.jread(|o| o.rootParseUnit.clone());
+            let nis: J<NamedInputStream> = if !root.is_null() {
+                FileUtil::createNamedInputStream_3(name.clone(), self.jread(|o| o.resolver.clone()), root.getNis()?)
+            } else {
+                FileUtil::createNamedInputStream_2(name.clone(), self.jread(|o| o.resolver.clone()))
+            };
+            if !nis.is_null() {
+                parse_unit = ParseUnit::new_2(self.clone(), nis)?;
+                let _ = self.jread(|o| o.parseUnitContext.clone()).put(parse_unit.getName()?, parse_unit.clone());
+            } else {
+                let extender = self.jread(|o| o.nextExtenderOrInstancerModule.clone());
+                let code = ErrorCode::of("MODULE_FILE_CANNOT_BE_FOUND");
+                return Err(JThrow::AbortException(if extender.is_null() {
+                    errors.addMessage(
+                        code,
+                        Location::nullLoc(),
+                        JStr::of("Cannot find source file for module %s"),
+                        J::new(vec![Object::of(name)]),
+                    )?
+                } else {
+                    errors.addMessage(
+                        code,
+                        Location::moduleLocation(extender.getName()?),
+                        JStr::of("Cannot find source file for module %s imported in module %s."),
+                        J::new(vec![Object::of(name), Object::of(extender.getName()?)]),
+                    )?
+                }));
+            }
+        }
+        parse_unit.parseFile(errors, first_call, name, self.jread(|o| o.rootParseUnit.clone()), out)?;
+        if first_call {
+            let relatives = parse_unit.getRootModule()?.getRelatives()?;
+            for module in EXTRA_ROOT_EXTENDS.with(|m| m.borrow().clone()) {
+                relatives.addExtendee(JStr::of(&module))?;
+            }
+        }
+        Ok(parse_unit)
+    }
+
     /// `SpecObj.validateParseUnit`: warns when a module's PlusCal algorithm or its TLA+
     /// translation changed since the translator checksummed them (`pcal.Validator`). TLC
     /// reads the file again; the stream's contents are the same bytes.

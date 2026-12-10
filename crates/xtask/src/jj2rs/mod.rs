@@ -201,6 +201,9 @@ const HAND_WRITTEN: &[(&str, &str)] = &[
     ("ParseUnit", "writeParseTreeToFile(boolean,Errors,SanyOutput)"),
     // Runs `pcal.Validator`, which is hand-written (an inner enum, regexes, CRC32).
     ("SpecObj", "validateParseUnit(ParseUnit,Errors)"),
+    // TLC's `ParameterizedSpecObj` overrides it to add the modules of `-postCondition`,
+    // `-inv`, `-loadTrace` and `-dumpTrace` to the root module's EXTENDS.
+    ("SpecObj", "findOrCreateParsedUnit(String,Errors,boolean,SanyOutput)"),
     // The PlusCal translator's command line and file handling (`pcal.trans` as a program),
     // which validation does not reach.
     ("trans", "main(String[])"),
