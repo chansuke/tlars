@@ -491,11 +491,30 @@ impl<'a> ModelChecker<'a> {
         if self.tool.has_periodic() {
             todo!("M5: _PERIODIC in doPeriodicWork, which suspends the workers to evaluate it");
         }
+        // `count = coverageInterval / progressInterval`: the coverage is reported with every
+        // `count + 1`-th progress report, so `-coverage 0` reports it every time.
+        let interval = self.tool.globals().coverage.unwrap_or(0);
+        let mut count = interval;
         while !self.queue.is_finished() {
             self.print_progress();
+            if count == 0 {
+                self.report_coverage();
+                count = interval;
+            } else {
+                count -= 1;
+            }
             if self.queue.wait_finished(&self.clock.deadline(std::time::Duration::from_millis(PROGRESS_INTERVAL_MILLIS))) {
                 return;
             }
+        }
+    }
+
+    /// `reportCoverage`: with no actions there are no statistics to report. The overhead
+    /// note is for a run longer than five minutes.
+    fn report_coverage(&self) {
+        if self.tool.has_coverage() && !self.tool.actions().is_empty() {
+            let overhead = self.clock.now_millis() - self.start_millis > 5 * 60 * 1000;
+            self.tool.report_coverage(self.out, overhead);
         }
     }
 
@@ -734,6 +753,7 @@ impl<'a> ModelChecker<'a> {
 
     /// `printSummary` (`ModelChecker.java:893-932`).
     fn print_summary(&self, success: bool) {
+        self.report_coverage();
         let generated = self.states_generated();
         let distinct = self.fpset.size();
         let queued = self.queue.len();
