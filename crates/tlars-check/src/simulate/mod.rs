@@ -537,6 +537,7 @@ impl<'s> Simulator<'s> {
                 None => "<Initial predicate>".to_string(),
             };
             let number = (i + 1).to_string();
+            ev.record_trace_state(&step.state, i as i32 + 1)?;
             self.out.state(Ec::TLC_STATE_PRINT2, &[&number, &label, &shown, &printed_fp.to_string()]);
             last_printed = Some(aliased);
             last_fp = fp;

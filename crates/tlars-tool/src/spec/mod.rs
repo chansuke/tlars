@@ -121,6 +121,7 @@ pub fn build_tool(input: ToolInput<'_>) -> Result<Tool, SpecError> {
     };
     binder.bind(&config, &model_values)?;
     let CfgBind { defns, decls, op_defs, bodies, .. } = binder;
+    let dfid = matches!(globals.run_mode, crate::globals::RunMode::Dfid);
     let mut tool = Tool {
         bindings: Bindings { op_defs: op_defs.into(), bodies: bodies.into(), decls: decls.into(), literals: literals.into() },
         builtins: crate::eval::expr::Builtin::table(&graph),
@@ -151,6 +152,7 @@ pub fn build_tool(input: ToolInput<'_>) -> Result<Tool, SpecError> {
         added_model_values: tlars_java::sync::Mutex::new(Vec::new()),
         globals,
         registers: tlars_java::sync::Mutex::new(crate::effects::Registers::default()),
+        dfid_no_worker: std::sync::atomic::AtomicBool::new(dfid),
         tlc_eval_values: tlars_java::sync::Mutex::new(std::collections::BTreeMap::new()),
         set_properties: tlars_java::sync::Mutex::new(Vec::new()),
         stdin: tlars_java::sync::Mutex::new(stdin),
@@ -158,6 +160,8 @@ pub fn build_tool(input: ToolInput<'_>) -> Result<Tool, SpecError> {
         simulator: std::sync::OnceLock::new(),
         next_state_spec: None,
         coverage: None,
+        defined_names: Box::new([]),
+        error_trace: Default::default(),
     };
     let mut defns = defns;
     // `SpecProcessor.snapshot`, taken before `processConstantDefns` and reached through
@@ -166,6 +170,8 @@ pub fn build_tool(input: ToolInput<'_>) -> Result<Tool, SpecError> {
     cli_constants(&extras, &mut tool, &mut defns)?;
     fold_constant_defns(&mut tool, &mut defns, out)?;
     process_config(&config, &extras, &mut tool, &defns, &unprocessed, out)?;
+    // A `BTreeMap` iterates its keys in order, so the names come out sorted.
+    tool.defined_names = defns.iter().filter(|(_, v)| v.is_some()).map(|(&k, _)| k).collect();
     Ok(tool)
 }
 
@@ -2170,7 +2176,8 @@ fn value_string(tool: &Tool, v: &Value, out: &dyn Report) -> Result<String, Spec
     v.to_tlc_string(&mut ev).map_err(uncaught)
 }
 
-/// `-messagesAsErrors` turns a warning into `Assert.fail(code, params)`.
+/// `-messagesAsErrors` turns a warning into `Assert.fail(code, params)`, which
+/// `printTLCRuntimeException` prints with the warning's own parameters.
 fn warning_as_error(e: tlars_msg::WarningAsError) -> SpecError {
-    SpecError::Config { ec: e.ec, params: vec![e.message] }
+    SpecError::Config { ec: e.ec, params: e.params }
 }

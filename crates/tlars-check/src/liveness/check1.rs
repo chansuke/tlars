@@ -656,6 +656,7 @@ pub(crate) fn print_lasso(ev: &mut Ev<'_>, trace: &[State], lasso: &Lasso1) -> E
         false => ev.aliased_fingerprint(&printables[lasso.total - 1].aliased)?,
     };
     let back = if last_fp.map(|fp| fp.raw()) == Some(lasso.node_fp) {
+        ev.record_trace_stuttering();
         ev.out().state(Ec::TLC_STATE_PRINT3, &[&(lasso.total + 1).to_string()]);
         (None, lasso.total)
     } else {
@@ -664,6 +665,7 @@ pub(crate) fn print_lasso(ev: &mut Ev<'_>, trace: &[State], lasso: &Lasso1) -> E
         };
         let action = back.ext().map(|e| e.action).expect("a simulated state knows its action");
         let label = ev.step_label(action, back.is_initial());
+        ev.record_trace_back_to_state(lasso.cycle_pos as i32);
         ev.out().state(Ec::TLC_BACK_TO_STATE, &[&lasso.cycle_pos.to_string(), &label]);
         (next_action(action), lasso.cycle_pos)
     };

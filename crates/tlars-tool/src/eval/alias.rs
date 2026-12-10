@@ -43,6 +43,10 @@ impl Aliased {
     pub fn of_state(state: &State) -> Aliased {
         Aliased::plain(PartialState::from_state(state))
     }
+    /// `getOriginalState()`: the state before the ALIAS.
+    pub fn original(&self) -> &PartialState {
+        &self.original
+    }
     /// `sinfo.state`: the state `RecordValue.toState()` made of the alias record, or the
     /// state itself when no ALIAS record replaced it.
     pub fn shown_state(&self) -> &PartialState {
