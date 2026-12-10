@@ -485,7 +485,7 @@ impl Writer {
     /// time it was generated (`new Date()`).
     fn into_streams(mut self, now_millis: i64) -> String {
         self.tla.push_str(&closing_tag());
-        // TODO(M3): the system time zone, as for `MP.now()`.
+        // In UTC, as `MP.now()` formats the system clock, where TLC uses the default zone.
         let date = tlars_java::time::format(tlars_java::time::Pattern::DateToString, now_millis, 0);
         self.cfg.push_str(&format!("\\* Generated on {date}"));
         self.tla + &self.cfg

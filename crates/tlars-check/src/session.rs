@@ -132,8 +132,8 @@ impl<'a> Session<'a> {
         } else {
             tlars_java::time::Pattern::MetaDirSeconds
         };
-        // TODO(M3): the system time zone (`TimeZone.getDefault()`); UTC until then, as for
-        // `MP.now()`.
+        // A fixed clock carries its offset; the system clock is read as UTC, as `MP.now()`
+        // reads it, where TLC uses `TimeZone.getDefault()`.
         let offset = match self.env.clock {
             crate::Clock::Fixed { utc_offset_minutes, .. } => utc_offset_minutes,
             crate::Clock::System => 0,
