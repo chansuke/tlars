@@ -12,8 +12,11 @@ static VOLATILE_LINE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(Parsing file |Semantic processing of module |Linting of module )").expect("regex"));
 static STACK_FRAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s+at [0-9A-Za-z_.$<>]+\(.*\)$").expect("regex"));
 static TIMESTAMP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}").expect("regex"));
-static BUILD_VERSION: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?-u:\b)Version [0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{6}(?-u:\b)").expect("regex"));
+/// TLC's build stamp, or tlars' own version, which stands in for it.
+static BUILD_VERSION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?-u:\b)Version (?:[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{6}(?-u:\b)|[0-9]+\.[0-9]+\.[0-9]+ of tlars \(rev: [0-9a-f]+\))")
+        .expect("regex")
+});
 static DURATION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?-u:\b)(in) ([0-9]+h )?([0-9]+min )?[0-9]+(s|ms)(?-u:\b)").expect("regex"));
 static OBJECT_IDENTITY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\b)([0-9A-Za-z_.$]+)@[0-9a-f]{5,8}(?-u:\b)").expect("regex"));

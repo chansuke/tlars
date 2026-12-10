@@ -2,7 +2,8 @@
 //! under `tests/specs/<case>/` is a spec and a cfg, and `tests/golden/specs.txt` holds the
 //! exit status and normalised `-tool` transcript TLC at the pinned revision produced for it
 //! (recorded by `tools/golden/spec_golden.sh`). tlars runs the same arguments in-process and
-//! must agree on both.
+//! must agree on both. A fixture's `outputs` file names files the run writes; their contents
+//! follow the transcript and must agree too.
 //!
 //! A fixture holding a `blocked` file asks for the opposite: tlars must stop at a construct
 //! it does not implement and say so, because TLC's output depends on something tlars has no
@@ -74,7 +75,7 @@ fn materialize(case: &str, dir: &Path) -> (Vec<String>, Vec<(String, String)>) {
                     None => extra.push(line.to_string()),
                 }
             }
-        } else if name != "blocked" {
+        } else if name != "blocked" && name != "outputs" {
             std::fs::write(dir.join(&name), text).expect("write fixture");
         }
     }
@@ -82,9 +83,12 @@ fn materialize(case: &str, dir: &Path) -> (Vec<String>, Vec<(String, String)>) {
     args.extend(DETERMINISTIC_ARGS.iter().map(|a| a.to_string()));
     args.push("-metadir".into());
     args.push(dir.join(".meta").display().to_string());
+    // An `args` file that names its own -config (a cfg embedded in the .tla) keeps it.
+    if !extra.iter().any(|a| a == "-config") {
+        extra.push("-config".into());
+        extra.push(format!("{case}.cfg"));
+    }
     args.extend(extra);
-    args.push("-config".into());
-    args.push(format!("{case}.cfg"));
     args.push(format!("{case}.tla"));
     properties.push(("tlc2.output.MP.noTimestamps".into(), "true".into()));
     (args, properties)
@@ -127,8 +131,37 @@ fn run_tlars_in(case: &str, scratch: &str) -> (i32, String, bool) {
         .join()
         .expect("tlars panicked");
     let text = String::from_utf8_lossy(&out.0.lock().expect("lock")).into_owned();
-    let transcript = transcript::normalize(&text, &dir.display().to_string(), true);
+    let directory = dir.display().to_string();
+    let mut transcript = transcript::normalize(&text, &directory, true);
+    transcript.push('\n');
+    transcript.push_str(&written_files(case, &dir, &directory));
     (status as i32, transcript, flag.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// A trace-exploration spec's `\* Generated on <date>` line, which holds the wall-clock time
+/// it was written at, with the time replaced by `<date>` as the recorder does.
+fn generated_on(text: &str) -> String {
+    const PREFIX: &str = "\\* Generated on ";
+    let lines: Vec<String> =
+        text.split('\n').map(|l| if l.starts_with(PREFIX) { format!("{PREFIX}<date>") } else { l.to_string() }).collect();
+    lines.join("\n")
+}
+
+/// The files the fixture's `outputs` file names, as the recorder appends them: `== file
+/// <name>`, then the exact contents with the run directory replaced by `<dir>`.
+fn written_files(case: &str, dir: &Path, directory: &str) -> String {
+    let Ok(list) = std::fs::read_to_string(specs_dir().join(case).join("outputs")) else { return String::new() };
+    let mut text = String::new();
+    for name in list.lines().filter(|l| !l.is_empty()) {
+        match std::fs::read(dir.join(name)) {
+            Ok(bytes) => {
+                let content = generated_on(&String::from_utf8_lossy(&bytes)).replace(directory, "<dir>");
+                text.push_str(&format!("== file {name}\n{content}\n"));
+            }
+            Err(_) => text.push_str(&format!("== missing {name}\n")),
+        }
+    }
+    text
 }
 
 #[test]
