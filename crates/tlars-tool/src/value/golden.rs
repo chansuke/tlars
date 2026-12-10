@@ -39,6 +39,7 @@ impl Fixture {
                 library_paths: &[],
                 interner: interner.clone(),
                 extra_root_extends: &[],
+                debugger_exprs: &[],
                 suppressed_codes: &[],
                 messages_as_errors: &[],
                 host: tlars_sany::Host::process(tlars_java::time::Clock::Fixed { epoch_millis: 0, utc_offset_minutes: 0 }),

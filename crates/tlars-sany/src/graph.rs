@@ -323,6 +323,20 @@ pub struct SemanticGraph {
     body_arg_images: BTreeMap<ExprId, Arc<str>>,
     root: ModuleId,
     interner: Arc<Interner>,
+    /// What `TLCDebuggerExpression.process` made of each `-inv` expression, in order.
+    debugger_exprs: Box<[DebuggerExpr]>,
+}
+
+/// One `-inv` expression after `TLCDebuggerExpression.process`.
+#[derive(Clone, Debug)]
+pub enum DebuggerExpr {
+    /// The operator whose body is the invariant: the generated `__DebuggerExpr__<millis>`, or
+    /// the root module's definition the expression names.
+    Op(OpDefId),
+    /// The message of the exception TLC wraps in `TLC_PARSING_FAILED2`.
+    Failed(String),
+    /// What tlars does not reproduce.
+    Unimplemented(String),
 }
 
 /// The arenas `parser::freeze` fills, in id order.
@@ -341,6 +355,15 @@ pub(crate) struct GraphParts {
 }
 
 impl SemanticGraph {
+    /// What the `-inv` expressions became, in the order they were given.
+    pub fn debugger_exprs(&self) -> &[DebuggerExpr] {
+        &self.debugger_exprs
+    }
+
+    pub(crate) fn set_debugger_exprs(&mut self, exprs: Vec<DebuggerExpr>) {
+        self.debugger_exprs = exprs.into();
+    }
+
     pub(crate) fn from_parts(parts: GraphParts, root: ModuleId, interner: Arc<Interner>) -> SemanticGraph {
         let GraphParts { modules, op_defs, decls, params, thms, exprs, expr_levels, expr_level_params, op_levels, body_arg_images } = parts;
         SemanticGraph {
@@ -356,6 +379,7 @@ impl SemanticGraph {
             body_arg_images,
             root,
             interner,
+            debugger_exprs: Box::new([]),
         }
     }
 
