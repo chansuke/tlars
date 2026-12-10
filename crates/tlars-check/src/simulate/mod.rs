@@ -223,7 +223,7 @@ impl<'s> Simulator<'s> {
         } else if workers > 1 {
             Some("simulation with more than one worker (M6)")
         } else if options.coverage_minutes.is_some() {
-            Some("-coverage while simulating (M5 unit 6)")
+            Some("-coverage while simulating (M5 unit 7)")
         } else {
             None
         };

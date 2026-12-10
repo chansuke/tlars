@@ -140,6 +140,9 @@ pub struct OpDefNode {
     pub body: Option<ExprId>,
     pub module: ModuleId,
     pub loc: Loc,
+    /// `Action.getDeclaration()`: where the left-hand side `Op(a, b)` is written, which
+    /// coverage reports an action under. `None` without a syntax tree.
+    pub declaration: Option<Loc>,
     pub local: bool,
     pub recursive: bool,
     /// For an `I!Op` created by INSTANCE: the definition it was cloned from.
@@ -223,6 +226,9 @@ pub enum ExprNode {
     },
     LetIn {
         defs: Box<[OpDefId]>,
+        /// The LET's `Context` in Hashtable order, which `walkGraph` follows (coverage).
+        /// `None` when it holds a symbol other than a definition.
+        context: Option<Box<[OpDefId]>>,
         body: ExprId,
         loc: Loc,
     },

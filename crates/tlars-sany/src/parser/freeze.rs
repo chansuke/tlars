@@ -180,6 +180,19 @@ impl Freezer {
         let params = nodes(d.getParams()?).iter().map(|p| self.param(p)).collect::<JResult<_>>()?;
         let module = d.getOriginallyDefinedInModuleNode_0_via_OpDefOrDeclNode()?;
         let module = if module.is_null() { ModuleId::new(u32::MAX) } else { self.module(&module) };
+        // `Action.getDeclaration()`: the first child of the definition's tree node, which is
+        // the `N_IdentLHS` (`Op(a, b)`).
+        let tree = d.getTreeNode__SemanticNode()?;
+        let declaration = if tree.is_null() {
+            None
+        } else {
+            let one = tree.one()?;
+            let first = if one.is_null() { None } else { one.jget().first().cloned() };
+            match first {
+                Some(lhs) => Some(loc(&lhs.getLocation()?)),
+                None => None,
+            }
+        };
         self.parts.op_defs.push(graph::OpDefNode {
             name: atom(d.getName_0_via_SymbolNode()?),
             kind,
@@ -187,6 +200,7 @@ impl Freezer {
             body: None,
             module,
             loc: loc(&d.getLocation_0_via_SemanticNode()?),
+            declaration,
             local: d.isLocal_0_via_SymbolNode()?,
             recursive: d.getInRecursive()?,
             instantiated_from: None,
@@ -200,6 +214,28 @@ impl Freezer {
         }
         self.pending_defs.push((d.clone(), id));
         Ok(id)
+    }
+
+    /// The LET's own definitions in its `Context`'s Hashtable enumeration order, which is
+    /// the order `LetInNode.walkGraph` visits them in. `None` when the context holds anything
+    /// else, such as the definitions an `INSTANCE` in the LET brings in.
+    fn let_context(
+        &mut self,
+        e: &J<SemanticNodeObj>,
+        lets: &[J<SemanticNodeObj>],
+        defs: &[graph::OpDefId],
+    ) -> JResult<Option<Box<[graph::OpDefId]>>> {
+        let context = e.jread(|o| o.LetInNode_context().clone());
+        let pairs = context.content()?;
+        let mut out = Vec::new();
+        while pairs.hasMoreElements() {
+            let info = pairs.nextElement().jread(|o| o.info.clone());
+            match lets.iter().position(|d| d.same(&info)) {
+                Some(i) => out.push(defs[i]),
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(out.into()))
     }
 
     fn thm(&mut self, t: &J<SemanticNodeObj>) -> JResult<graph::ThmId> {
@@ -284,8 +320,11 @@ impl Freezer {
                 graph::ExprNode::OpAppl { op, args, bound, loc: l }
             }
             "LetInNode" => {
-                let defs = nodes(e.getLets()?).iter().map(|d| self.op_def(d)).collect::<JResult<_>>()?;
-                graph::ExprNode::LetIn { defs, body: self.expr(&e.getBody_0_via_LetInNode()?)?, loc: l }
+                let lets = nodes(e.getLets()?);
+                let defs = lets.iter().map(|d| self.op_def(d)).collect::<JResult<Vec<_>>>()?;
+                let context = self.let_context(e, &lets, &defs)?;
+                let defs = defs.into_boxed_slice();
+                graph::ExprNode::LetIn { defs, context, body: self.expr(&e.getBody_0_via_LetInNode()?)?, loc: l }
             }
             "SubstInNode" => graph::ExprNode::SubstIn {
                 substs: self.substs(e.getSubsts_0_via_SubstInNode()?)?,

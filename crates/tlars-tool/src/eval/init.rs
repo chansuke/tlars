@@ -22,7 +22,10 @@ impl<'t> Ev<'t> {
         let inits = tool.init_actions();
         let Some((first, rest)) = inits.split_first() else { return Ok(()) };
         let mut ps = PartialState::empty(tool.vars().decls.len());
-        self.push_init_preds(rest, Acts::Empty, &mut |ev, acts| ev.init_wrapped(&first.wraps, first.pred, acts, &first.ctx, &mut ps, sink))
+        let cm = self.init_cm(0);
+        self.push_init_preds(rest, Acts::Empty, &mut |ev, acts| {
+            ev.with_cm(cm, |ev| ev.init_wrapped(&first.wraps, first.pred, acts, &first.ctx, &mut ps, sink))
+        })
     }
 
     /// The `getInitStates` calls on the `Specs.addSubsts` wrappers of the first initial
@@ -47,11 +50,18 @@ impl<'t> Ev<'t> {
         r
     }
 
+    /// `acts.cons(elem, PRED)`, whose model is `elem.cm.get(pred)` of the list it is consed
+    /// onto: the action's own root, short of an accident.
     fn push_init_preds(&mut self, rest: &[crate::actions::Action], acts: Acts<'_>, k: &mut dyn FnMut(&mut Self, Acts<'_>) -> Flow) -> Flow {
         match rest.split_last() {
             None => k(self, acts),
             Some((last, init)) => {
-                let item = ActItem { pred: last.pred, ctx: &last.ctx, kind: ActKind::Pred, next: acts };
+                let root = self.init_cm(last.id().index());
+                let cm = match acts {
+                    Acts::Empty => root,
+                    Acts::Cons(item) => self.cm_get(root, item.pred),
+                };
+                let item = ActItem { pred: last.pred, ctx: &last.ctx, kind: ActKind::Pred, cm, next: acts };
                 self.push_init_preds(init, Acts::Cons(&item), k)
             }
         }
@@ -60,7 +70,9 @@ impl<'t> Ev<'t> {
     /// `getInitStates(SemanticNode, ActionItemList, Context, TLCState, IStateFunctor)`.
     pub(crate) fn init_impl(&mut self, pred: ExprId, acts: Acts<'_>, c: &Ctx, ps: &mut PartialState, sink: &mut dyn InitSink) -> Flow {
         self.enter_generator(pred)?;
+        let cm = self.cm;
         let r = self.init_impl_inner(pred, acts, c, ps, sink);
+        self.cm = cm;
         self.leave_generator(r.as_ref().err());
         r
     }
@@ -68,11 +80,16 @@ impl<'t> Ev<'t> {
     fn init_impl_inner(&mut self, pred: ExprId, acts: Acts<'_>, c: &Ctx, ps: &mut PartialState, sink: &mut dyn InitSink) -> Flow {
         let graph = &self.tool().graph;
         match graph.expr(pred) {
-            ExprNode::OpAppl { .. } => self.init_appl(pred, acts, c, ps, sink),
+            ExprNode::OpAppl { .. } => {
+                // `getInitStatesAppl`: `cm = cm.get(init)`.
+                self.cm = self.cm_get(self.cm, pred);
+                self.init_appl(pred, acts, c, ps, sink)
+            }
             ExprNode::LetIn { body, .. } | ExprNode::Label { body, .. } => self.init_impl(*body, acts, c, ps, sink),
             ExprNode::SubstIn { substs, body, .. } | ExprNode::APSubstIn { substs, body, .. } => {
                 let body = *body;
-                let c1 = self.subst_context(substs, c);
+                let subst_in = matches!(graph.expr(pred), ExprNode::SubstIn { .. }).then_some(pred);
+                let c1 = self.subst_context(substs, c, self.cm, subst_in);
                 self.init_impl(body, acts, &c1, ps, sink)
             }
             _ => {
@@ -94,7 +111,7 @@ impl<'t> Ev<'t> {
                     code = self.opcode(tlars_sany::graph::SymbolRef::OpDef(d));
                     if code.is_none() {
                         let body = graph.op_def(d).body.expect("a user definition has a body");
-                        let c1 = self.op_context(d, args, c, true);
+                        let c1 = self.op_context(d, args, c, true, self.cm);
                         return self.init_impl(body, acts, &c1, ps, sink);
                     }
                 }
@@ -311,7 +328,11 @@ impl<'t> Ev<'t> {
             return self.init_continue(acts, ps, sink);
         };
         let rval = self.eval(args[1].expect_expr(), c, StateRef::Partial(ps), StateRef::Empty, EvalControl::INIT)?;
-        let rval = if kind == Assign::Subseteq { self.set_source(args[1].expect_expr(), crate::value::subset(rval)) } else { rval };
+        let rval = if kind == Assign::Subseteq {
+            self.set_source(args[1].expect_expr(), crate::value::subset(rval).with_cm(self.cm))
+        } else {
+            rval
+        };
         let bound = ps.lookup(slot).cloned();
         match (kind, bound) {
             (Assign::Eq, None) => {
@@ -362,7 +383,8 @@ impl<'t> Ev<'t> {
         match rest.split_last() {
             None => k(self, acts),
             Some((last, init)) => {
-                let item = ActItem { pred: last.expect_expr(), ctx: c, kind: ActKind::Conj(rest.len() as u32), next: acts };
+                let pred = last.expect_expr();
+                let item = ActItem { pred, ctx: c, kind: ActKind::Conj(rest.len() as u32), cm: self.cm_get(self.cm, pred), next: acts };
                 self.push_init_conjuncts(init, c, Acts::Cons(&item), k)
             }
         }
@@ -380,22 +402,28 @@ impl<'t> Ev<'t> {
         match rest.split_first() {
             None => self.init_impl(body, acts, first, ps, sink),
             Some((next, tail)) => {
-                let item = ActItem { pred: body, ctx: next, kind: ActKind::Pred, next: acts };
+                let item = ActItem { pred: body, ctx: next, kind: ActKind::Pred, cm: self.cm_get(self.cm, body), next: acts };
                 self.push_init_forall(body, tail, Acts::Cons(&item), ps, sink, first)
             }
         }
     }
 
-    /// `getInitStates(ActionItemList, TLCState, IStateFunctor)`: pop or emit.
+    /// `getInitStates(ActionItemList, TLCState, IStateFunctor, cm)`: pop or emit. Under
+    /// `-coverage` an emitted state counts into `cm` and its root, and a state the fast path
+    /// rejects into the root's secondary count.
     pub(crate) fn init_continue(&mut self, acts: Acts<'_>, ps: &mut PartialState, sink: &mut dyn InitSink) -> Flow {
+        let cm = self.cm;
         let Acts::Cons(item) = acts else {
-            return sink.add_init(self, ps);
+            self.cm_add(cm, 1);
+            self.cm_add(self.cm_root(cm), 1);
+            return self.with_cm(crate::cost::CmId::DO_NOT_RECORD, |ev| sink.add_init(ev, ps));
         };
         // `getInitStates`' all-assigned fast path: the remaining items are boolean tests.
         if ps.all_assigned() {
             let mut acts = acts;
             while let Acts::Cons(item) = acts {
-                let v = self.eval(item.pred, item.ctx, StateRef::Partial(ps), StateRef::Empty, EvalControl::INIT)?;
+                let v =
+                    self.with_cm(item.cm, |ev| ev.eval(item.pred, item.ctx, StateRef::Partial(ps), StateRef::Empty, EvalControl::INIT))?;
                 let Value::Bool(b) = v else {
                     let graph = &self.tool().graph;
                     let shown = v.to_tlc_string(self)?;
@@ -406,13 +434,16 @@ impl<'t> Ev<'t> {
                         .into());
                 };
                 if !b {
+                    self.cm_add_secondary(self.cm_root(cm), 1);
                     return Ok(());
                 }
                 acts = item.next;
             }
-            return sink.add_init(self, ps);
+            self.cm_add(cm, 1);
+            self.cm_add(self.cm_root(cm), 1);
+            return self.with_cm(crate::cost::CmId::DO_NOT_RECORD, |ev| sink.add_init(ev, ps));
         }
-        self.init_impl(item.pred, item.next, item.ctx, ps, sink)
+        self.with_cm(item.cm, |ev| ev.init_impl(item.pred, item.next, item.ctx, ps, sink))
     }
 }
 

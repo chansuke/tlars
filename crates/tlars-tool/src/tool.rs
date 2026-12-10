@@ -54,6 +54,8 @@ pub(crate) struct NamedCheck {
     /// constraint as its `OpDefNode`, so it prints the whole definition's location rather
     /// than the body's (`TLCGetSet.constraint2Value`).
     pub(crate) op_def: Option<OpDefId>,
+    /// `Action.isInternal()`: a `-inv` or `-invlevel` invariant, which coverage leaves out.
+    pub(crate) internal: bool,
 }
 
 /// One cfg `_POSSIBLE` predicate. TLC witnesses it by generating a module that wraps the
@@ -202,6 +204,11 @@ pub struct Tool {
     /// `TLCGlobals.simulator`, set once by the simulator, with the `TLCGet("config")` record
     /// its constructor built.
     pub(crate) simulator: std::sync::OnceLock<(Arc<dyn crate::effects::Simulator>, crate::value::Value)>,
+    /// `getNextStateSpec()`: the cfg's next-state relation before it is split into actions,
+    /// which `getPrimedLocs` walks.
+    pub(crate) next_state_spec: Option<(ExprId, crate::ctx::Ctx)>,
+    /// The `CostModel`s `CostModelCreator.create` gives the actions under `-coverage`.
+    pub(crate) coverage: Option<crate::coverage::CostModel>,
 }
 
 impl Tool {
@@ -213,6 +220,17 @@ impl Tool {
 
     pub fn graph(&self) -> &SemanticGraph {
         &self.graph
+    }
+    /// Whether `-coverage` built a `CostModel`.
+    pub fn has_coverage(&self) -> bool {
+        self.coverage.is_some()
+    }
+    /// `CostModelCreator.report(tool, startTime)`: the coverage statistics (2201 to 2202),
+    /// with the overhead note when the run took over five minutes.
+    pub fn report_coverage(&self, out: &dyn Report, overhead: bool) {
+        if let Some(model) = &self.coverage {
+            model.report(self, out, overhead);
+        }
     }
     pub fn globals(&self) -> &TlcGlobals {
         &self.globals

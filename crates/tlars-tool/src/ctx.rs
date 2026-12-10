@@ -140,6 +140,9 @@ pub(crate) struct Thunk {
     pub(crate) expr: ExprId,
     pub(crate) ctx: Ctx,
     pub(crate) cachable: bool,
+    /// `LazyValue.cm`: `cm.get(expr)` of the model the thunk was made under, which its
+    /// evaluation counts into.
+    pub(crate) cm: crate::cost::CmId,
     cache: Mutex<Option<Arc<ThunkCache>>>,
     /// `getLevelBound(expr, ctx)`, which depends on nothing else, kept once computed. A
     /// chain of thunks that each name the one before (an argument `n + 1` passed down a
@@ -157,8 +160,13 @@ struct ThunkCache {
 }
 
 impl Thunk {
+    /// `new LazyValue(expr, c, cachable, CostModel.DO_NOT_RECORD)`.
     pub(crate) fn new(expr: ExprId, ctx: Ctx, cachable: bool) -> Arc<Thunk> {
-        Arc::new(Thunk { expr, ctx, cachable, cache: Mutex::new(None), level_bound: std::sync::OnceLock::new() })
+        Thunk::with_cm(expr, ctx, cachable, crate::cost::CmId::DO_NOT_RECORD)
+    }
+    /// `new LazyValue(expr, c, cachable, cm)`, where `cm` is already `cm.get(expr)`.
+    pub(crate) fn with_cm(expr: ExprId, ctx: Ctx, cachable: bool, cm: crate::cost::CmId) -> Arc<Thunk> {
+        Arc::new(Thunk { expr, ctx, cachable, cm, cache: Mutex::new(None), level_bound: std::sync::OnceLock::new() })
     }
     /// `getCachedValue` (`LazyValue.java:162-174`): hit only if s0 ⊆ cached s0, s1 ⊆ cached s1
     /// and the controls are semantically equivalent.
@@ -178,7 +186,8 @@ impl Thunk {
         if let Some(v) = self.cached(ev, s0, s1, control) {
             return Ok(v);
         }
-        let value = ev.eval(self.expr, &self.ctx, s0, s1, control)?;
+        // `LazyValue.getValue`: `tool.eval(expr, con, s0, s1, control, getCostModel())`.
+        let value = ev.with_cm(self.cm, |ev| ev.eval(self.expr, &self.ctx, s0, s1, control))?;
         if self.cachable {
             let (s0_copy, s1_copy) = { (s0.snapshot(ev.tool().vars()), s1.snapshot(ev.tool().vars())) };
             let entry = ThunkCache { value: value.clone(), s0: s0_copy, s1: s1_copy, control };

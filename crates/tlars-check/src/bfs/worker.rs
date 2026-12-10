@@ -200,6 +200,8 @@ struct WorkerSink<'s, O: SeenOracle> {
 impl<O: SeenOracle> NextSink for WorkerSink<'_, O> {
     /// `Worker.addElement`.
     fn add_next(&mut self, ev: &mut Ev<'_>, s0: &State, action: ActionId, s1: &PartialState) -> Flow {
+        // `if (coverage) { action.cm.incInvocations(); }`, ahead of everything else.
+        ev.coverage_generated(action, 1);
         self.st.generated += 1; // every call: duplicates and out-of-model successors too
         // `Worker.statesGenerated` is a plain field the main thread reads as it goes, so the
         // count has to be visible before this successor is checked: `TLCGet("generated")` in
@@ -210,7 +212,7 @@ impl<O: SeenOracle> NextSink for WorkerSink<'_, O> {
         let Some(mut succ) = ev.complete(s1) else {
             return Err(self.mc.incomplete(self.cur, action, s1));
         };
-        match self.examine(ev, s0, &mut succ) {
+        match self.examine(ev, s0, action, &mut succ) {
             Err(Halt::Eval(e)) => {
                 // `addElement`'s `catch (Exception e) { throw new WrappingRuntimeException(e,
                 // succState); }` (`Worker.java:483-490`) carries the successor up to
@@ -227,7 +229,7 @@ impl<O: SeenOracle> NextSink for WorkerSink<'_, O> {
 }
 
 impl<O: SeenOracle> WorkerSink<'_, O> {
-    fn examine(&mut self, ev: &mut Ev<'_>, s0: &State, succ: &mut State) -> Flow {
+    fn examine(&mut self, ev: &mut Ev<'_>, s0: &State, action: ActionId, succ: &mut State) -> Flow {
         let mc = self.mc;
         let in_model = ev.is_in_model(succ)? && ev.is_in_actions(s0, succ)?;
         // `unseen` defaults to true: out-of-model successors are invariant-checked every time.
@@ -247,6 +249,8 @@ impl<O: SeenOracle> WorkerSink<'_, O> {
                 new_fp = Some(fp);
                 mc.traces.record_level(self.worker, self.cur.level + 1);
                 self.st.unseen += 1;
+                // `isSeenState`: `action.cm.incSecondary()` once the state is written.
+                ev.coverage_distinct(action);
             }
             if let Some(live) = self.st.live_successors.as_mut() {
                 live.put(ev, fp, succ.clone()); // even if seen
@@ -261,6 +265,8 @@ impl<O: SeenOracle> WorkerSink<'_, O> {
         if let Some(ptr) = new_ptr {
             // in_model && unseen && no violation: other workers may now explore it.
             mc.queue.enqueue(Queued { state: succ.clone(), fp: new_fp.expect("set with ptr"), ptr, level: self.cur.level + 1 });
+            // `variableCoverage`: each variable's value in the new state.
+            ev.coverage_count_variables(succ)?;
         }
         Ok(())
     }

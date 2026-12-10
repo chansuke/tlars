@@ -183,7 +183,7 @@ impl IntervalValue {
         let elems: Box<[Value]> = (i64::from(self.lo)..=i64::from(self.hi)).map(|n| Value::Int(n as i32)).collect();
         let norm = OnceLock::new();
         let _ = norm.set(None);
-        Arc::new(SetEnumValue { built: elems, norm, source: Source::none() })
+        Arc::new(SetEnumValue { built: elems, norm, source: Source::none(), cm: crate::cost::CmCell::none() })
     }
 }
 
@@ -193,6 +193,8 @@ pub(crate) type OpRcd = Arc<[(Box<[Value]>, Value)]>;
 pub struct TupleValue {
     pub(crate) elems: Box<[Value]>,
     pub(crate) source: Source,
+    /// `Value.cm`: the model an enumeration of the value counts into.
+    pub(crate) cm: crate::cost::CmCell,
 }
 
 /// `SetEnumValue`: elements as constructed (possibly unsorted, with duplicates) plus the
@@ -204,6 +206,8 @@ pub struct SetEnumValue {
     /// built normalised does not hold its elements twice.
     pub(crate) norm: OnceLock<Option<Box<[Value]>>>,
     pub(crate) source: Source,
+    /// `Value.cm`: the model an enumeration of the value counts into.
+    pub(crate) cm: crate::cost::CmCell,
 }
 
 impl SetEnumValue {
@@ -229,6 +233,8 @@ pub struct RecordValue {
     /// a record built normalised does not hold its fields twice.
     pub(crate) norm: OnceLock<Option<RecordFields>>,
     pub(crate) source: Source,
+    /// `Value.cm`: the model an enumeration of the value counts into.
+    pub(crate) cm: crate::cost::CmCell,
     /// `tlc2.value.impl.CounterExample`, a subclass of `RecordValue` that behaves like one
     /// everywhere but in `TLCExt!ToTrace`, which refuses a record of the same shape, and in
     /// the class name a cast error prints.
@@ -254,6 +260,8 @@ pub struct FcnRcdValue {
     /// Set once normalised: `None` when the explicit domain already is in normal order, so
     /// a function built normalised does not hold its domain and values twice.
     pub(crate) norm: OnceLock<Option<FcnPairs>>,
+    /// `Value.cm`: the model a conversion of the function counts into.
+    pub(crate) cm: crate::cost::CmCell,
 }
 
 /// Lazy sets. `converted` is `convertAndCache()`'s SetEnum.
@@ -261,6 +269,8 @@ pub struct SubsetValue {
     pub(crate) base: Value,
     pub(crate) converted: OnceLock<Arc<SetEnumValue>>,
     pub(crate) source: Source,
+    /// `Value.cm`: the model an enumeration of the value counts into.
+    pub(crate) cm: crate::cost::CmCell,
 }
 
 pub struct KSubsetValue {
@@ -275,6 +285,8 @@ pub struct SetOfFcnsValue {
     pub(crate) range: Value,
     pub(crate) converted: OnceLock<Arc<SetEnumValue>>,
     pub(crate) source: Source,
+    /// `Value.cm`: the model an enumeration of the value counts into.
+    pub(crate) cm: crate::cost::CmCell,
 }
 
 /// Field names sorted by token at construction (`SetOfRcdsValue(..., isNorm=false)`).
@@ -283,18 +295,24 @@ pub struct SetOfRcdsValue {
     pub(crate) sets: Box<[Value]>,
     pub(crate) converted: OnceLock<Arc<SetEnumValue>>,
     pub(crate) source: Source,
+    /// `Value.cm`: the model an enumeration of the value counts into.
+    pub(crate) cm: crate::cost::CmCell,
 }
 
 pub struct SetOfTuplesValue {
     pub(crate) sets: Box<[Value]>,
     pub(crate) converted: OnceLock<Arc<SetEnumValue>>,
     pub(crate) source: Source,
+    /// `Value.cm`: the model an enumeration of the value counts into.
+    pub(crate) cm: crate::cost::CmCell,
 }
 
 pub struct UnionValue {
     pub(crate) set: Value,
     pub(crate) converted: OnceLock<Arc<SetEnumValue>>,
     pub(crate) source: Source,
+    /// `Value.cm`: the model an enumeration of the value counts into.
+    pub(crate) cm: crate::cost::CmCell,
 }
 
 /// SetCup / SetCap / SetDiff, built only when neither side is Reducible.
@@ -303,6 +321,8 @@ pub struct SetBinValue {
     pub(crate) right: Value,
     pub(crate) converted: OnceLock<Arc<SetEnumValue>>,
     pub(crate) source: Source,
+    /// `Value.cm`: the model an enumeration of the value counts into.
+    pub(crate) cm: crate::cost::CmCell,
 }
 
 /// A captured evaluation environment: TLC's `(tool, con, state, pstate, control)` minus the
@@ -356,6 +376,8 @@ pub struct SetPredValue {
     pub(crate) env: Closure,
     pub(crate) converted: OnceLock<Arc<SetEnumValue>>,
     pub(crate) source: Source,
+    /// `Value.cm`: the model an enumeration of the value counts into.
+    pub(crate) cm: crate::cost::CmCell,
 }
 
 /// `[x \in S |-> e]` kept lazy (non-Reducible domain, or KeepLazy), incl. recursive
@@ -374,6 +396,8 @@ pub struct FcnLambdaValue {
     pub(crate) excepts: Box<[Except]>,
     pub(crate) converted: OnceLock<Arc<FcnRcdValue>>,
     pub(crate) source: Source,
+    /// `Value.cm`: the model an enumeration of the value counts into.
+    pub(crate) cm: crate::cost::CmCell,
 }
 
 /// `UserValue(UserObj)`: the infinite / special sets TLC's Java modules provide.
@@ -459,6 +483,64 @@ impl Value {
             Value::FcnLambda(v) => v.source.set(expr),
             _ => {}
         }
+    }
+
+    /// The SetEnum a lazy set has converted itself to and cached, if any.
+    pub(crate) fn converted_set(&self) -> Option<Arc<SetEnumValue>> {
+        match self {
+            Value::Subset(s) => s.converted.get().cloned(),
+            Value::KSubset(s) => s.converted.get().cloned(),
+            Value::SetOfFcns(s) => s.converted.get().cloned(),
+            Value::SetOfRcds(s) => s.converted.get().cloned(),
+            Value::SetOfTuples(s) => s.converted.get().cloned(),
+            Value::Union(s) => s.converted.get().cloned(),
+            Value::SetCup(s) | Value::SetCap(s) | Value::SetDiff(s) => s.converted.get().cloned(),
+            Value::SetPred(s) => s.converted.get().cloned(),
+            _ => None,
+        }
+    }
+
+    /// `Value.cm`, the model an enumeration or conversion of the value counts into
+    /// (`DO_NOT_RECORD` for the classes that have none).
+    pub(crate) fn cm(&self) -> crate::cost::CmId {
+        match self {
+            Value::Tuple(v) => v.cm.get(),
+            Value::Record(v) => v.cm.get(),
+            Value::FcnRcd(v) => v.cm.get(),
+            Value::SetEnum(v) => v.cm.get(),
+            Value::Subset(v) => v.cm.get(),
+            Value::SetOfFcns(v) => v.cm.get(),
+            Value::SetOfRcds(v) => v.cm.get(),
+            Value::SetOfTuples(v) => v.cm.get(),
+            Value::Union(v) => v.cm.get(),
+            Value::SetCup(v) | Value::SetCap(v) | Value::SetDiff(v) => v.cm.get(),
+            Value::SetPred(v) => v.cm.get(),
+            Value::FcnLambda(v) => v.cm.get(),
+            _ => crate::cost::CmId::DO_NOT_RECORD,
+        }
+    }
+
+    /// The constructors' `cm` argument, set after construction.
+    pub(crate) fn with_cm(self, cm: crate::cost::CmId) -> Value {
+        if cm == crate::cost::CmId::DO_NOT_RECORD {
+            return self;
+        }
+        match &self {
+            Value::Tuple(v) => v.cm.set(cm),
+            Value::Record(v) => v.cm.set(cm),
+            Value::FcnRcd(v) => v.cm.set(cm),
+            Value::SetEnum(v) => v.cm.set(cm),
+            Value::Subset(v) => v.cm.set(cm),
+            Value::SetOfFcns(v) => v.cm.set(cm),
+            Value::SetOfRcds(v) => v.cm.set(cm),
+            Value::SetOfTuples(v) => v.cm.set(cm),
+            Value::Union(v) => v.cm.set(cm),
+            Value::SetCup(v) | Value::SetCap(v) | Value::SetDiff(v) => v.cm.set(cm),
+            Value::SetPred(v) => v.cm.set(cm),
+            Value::FcnLambda(v) => v.cm.set(cm),
+            _ => {}
+        }
+        self
     }
 
     /// The `catch (RuntimeException | OutOfMemoryError e) { if (hasSource()) { throw
@@ -582,7 +664,7 @@ impl Value {
     }
 
     pub(crate) fn tuple(elems: Vec<Value>) -> Value {
-        Value::Tuple(Arc::new(TupleValue { elems: elems.into_boxed_slice(), source: Source::none() }))
+        Value::Tuple(Arc::new(TupleValue { elems: elems.into_boxed_slice(), source: Source::none(), cm: crate::cost::CmCell::none() }))
     }
 
     /// `new RecordValue(names, values, isNorm)`.
@@ -601,7 +683,7 @@ impl Value {
         if is_norm {
             let _ = norm.set(None);
         }
-        Arc::new(RecordValue { names, values, norm, source: Source::none(), counter_example })
+        Arc::new(RecordValue { names, values, norm, source: Source::none(), cm: crate::cost::CmCell::none(), counter_example })
     }
 
     /// `new FcnRcdValue(domain, values, isNorm)`.
@@ -611,12 +693,17 @@ impl Value {
         if is_norm {
             let _ = norm.set(None);
         }
-        Arc::new(FcnRcdValue { domain: FcnDomain::Explicit(domain), values, norm })
+        Arc::new(FcnRcdValue { domain: FcnDomain::Explicit(domain), values, norm, cm: crate::cost::CmCell::none() })
     }
 
     /// `new FcnRcdValue(intv, values)`.
     pub(crate) fn fcn_rcd_interval_arc(intv: IntervalValue, values: Vec<Value>) -> Arc<FcnRcdValue> {
-        Arc::new(FcnRcdValue { domain: FcnDomain::Interval(intv), values: values.into_boxed_slice(), norm: OnceLock::new() })
+        Arc::new(FcnRcdValue {
+            domain: FcnDomain::Interval(intv),
+            values: values.into_boxed_slice(),
+            norm: OnceLock::new(),
+            cm: crate::cost::CmCell::none(),
+        })
     }
 
     /// A SetEnum built normalised (`new SetEnumValue(elems, true)`).
@@ -658,6 +745,11 @@ impl Value {
         };
         if let Some(set) = cache {
             return Ok(Some(set.clone()));
+        }
+        // Each lazy class counts `vals.size()` into its model and passes the model on to
+        // the SetEnum it builds; its own enumerator counts too, which is not ported.
+        if self.cm() != crate::cost::CmId::DO_NOT_RECORD {
+            return Err(EvalError::unimplemented(format!("-coverage counts of converting a {} (M5 unit 7)", self.java_class())));
         }
         // The `isNorm` each class passes to the SetEnum it builds: its own order is
         // normalised exactly when its operands' are.
@@ -990,7 +1082,7 @@ pub(crate) fn set_enum_arc(elems: Vec<Value>, is_norm: bool) -> Arc<SetEnumValue
     if is_norm {
         let _ = norm.set(None);
     }
-    Arc::new(SetEnumValue { built: elems, norm, source: Source::none() })
+    Arc::new(SetEnumValue { built: elems, norm, source: Source::none(), cm: crate::cost::CmCell::none() })
 }
 
 /// `normalize()` of a lazy set: the cached SetEnum if it has one, else the given operands.

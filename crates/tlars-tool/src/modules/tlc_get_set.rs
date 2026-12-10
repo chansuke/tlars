@@ -261,12 +261,29 @@ fn location_value(ev: &mut Ev<'_>, loc: Loc) -> EvalResult<Value> {
 /// `RecordValue(Action)` (`RecordValue.java:172-196`): `name` and `location`, and, when the
 /// action carries parameters bound to values, `context` and `parameters` after them.
 fn action_record(ev: &mut Ev<'_>, name: Option<Atom>, loc: Loc, op_def: Option<OpDefId>, ctx: &Ctx) -> EvalResult<Value> {
+    action_record_with(ev, name, loc, op_def, ctx, None)
+}
+
+/// `RecordValue(Action, u, v)` (`RecordValue.java:198-222`) when `extra` is given: the
+/// extra field goes third, ahead of `context` and `parameters`.
+fn action_record_with(
+    ev: &mut Ev<'_>,
+    name: Option<Atom>,
+    loc: Loc,
+    op_def: Option<OpDefId>,
+    ctx: &Ctx,
+    extra: Option<(Atom, Value)>,
+) -> EvalResult<Value> {
     let interner = ev.tool().graph().interner();
     interner.ensure(JavaClass::RecordValue);
     let name = name.unwrap_or_else(|| interner.intern(UNNAMED_ACTION));
     let location = location_value(ev, loc)?;
     let mut names = vec![interner.intern("name"), interner.intern("location")];
     let mut values = vec![Value::Str(name), location];
+    if let Some((u, v)) = extra {
+        names.push(u);
+        values.push(v);
+    }
     let params = bound_parameters(ev, op_def, ctx);
     if !params.is_empty() {
         // `getParameters()` collects into a `LinkedHashMap`, so both the context record and
@@ -330,8 +347,9 @@ fn constraint_value(ev: &mut Ev<'_>, c: &NamedCheck) -> EvalResult<Value> {
     Ok(Value::Record(Value::record_arc(names, vec![Value::Str(name), location], false)))
 }
 
-/// `variable2Value` (`:590-598`) without `-coverage`: `RecordValue(OpDeclNode)`.
-fn variable_value(ev: &mut Ev<'_>, decl: tlars_sany::graph::DeclId) -> EvalResult<Value> {
+/// `variable2Value` (`:590-598`): `RecordValue(OpDeclNode)`, and under `-coverage`
+/// `RecordValue(odn, "coverage", [distinct |-> count])`.
+fn variable_value(ev: &mut Ev<'_>, slot: usize, decl: tlars_sany::graph::DeclId) -> EvalResult<Value> {
     let interner = ev.tool().graph().interner();
     interner.ensure(JavaClass::RecordValue);
     let (name, loc) = {
@@ -339,8 +357,52 @@ fn variable_value(ev: &mut Ev<'_>, decl: tlars_sany::graph::DeclId) -> EvalResul
         (d.name, d.loc)
     };
     let location = location_value(ev, loc)?;
-    let names = vec![interner.intern("name"), interner.intern("location")];
-    Ok(Value::Record(Value::record_arc(names, vec![Value::Str(name), location], false)))
+    let mut names = vec![interner.intern("name"), interner.intern("location")];
+    let mut values = vec![Value::Str(name), location];
+    if let Some(model) = &ev.tool().coverage {
+        let count = narrow_to_int(model.variable_count(slot));
+        names.push(interner.intern("coverage"));
+        values.push(coverage_record(ev, &[("distinct", count)]));
+    }
+    Ok(Value::Record(Value::record_arc(names, values, false)))
+}
+
+/// `new RecordValue(names, values, false)` of a coverage record.
+fn coverage_record(ev: &Ev<'_>, fields: &[(&str, Value)]) -> Value {
+    let interner = ev.tool().graph().interner();
+    let names = fields.iter().map(|(n, _)| interner.intern(n)).collect();
+    let values = fields.iter().map(|(_, v)| v.clone()).collect();
+    Value::Record(Value::record_arc(names, values, false))
+}
+
+/// `init2Value` and `action2Value` (`TLCGetSet.java:556-576`): under `-coverage` the
+/// action's record carries `[generated |-> .., distinct |-> ..]` third.
+fn spec_action_value(ev: &mut Ev<'_>, a: &Action) -> EvalResult<Value> {
+    let Some(model) = &ev.tool().coverage else { return action_value(ev, a) };
+    let (cm, init) = if a.is_init { (model.init[a.id().index()], true) } else { (model.next[a.id().index()], false) };
+    let (primary, secondary) = (model.primary(cm), model.secondary(cm));
+    let fields = if init {
+        [("generated", narrow_to_int(primary + secondary)), ("distinct", narrow_to_int(primary))]
+    } else {
+        [("generated", narrow_to_int(primary)), ("distinct", narrow_to_int(secondary))]
+    };
+    let coverage = coverage_record(ev, &fields);
+    let coverage_name = ev.tool().graph().interner().intern("coverage");
+    let loc = ev.tool().graph().loc(a.located_at());
+    let (name, op_def, ctx) = (a.name, a.op_def, a.ctx.clone());
+    action_record_with(ev, name, loc, op_def, &ctx, Some((coverage_name, coverage)))
+}
+
+/// `property2Value` (`:577-589`) under `-coverage`: `[count |-> ..]` of the first child of
+/// the check's model.
+fn spec_check_value(ev: &mut Ev<'_>, c: &NamedCheck, cm: Option<crate::cost::CmId>) -> EvalResult<Value> {
+    let (Some(model), Some(cm)) = (&ev.tool().coverage, cm) else { return check_value(ev, c) };
+    let count = narrow_to_int(model.primary(model.child(cm)));
+    let coverage = coverage_record(ev, &[("count", count)]);
+    let coverage_name = ev.tool().graph().interner().intern("coverage");
+    let loc = ev.tool().graph().loc(c.expr);
+    let (name, ctx) = (c.name, c.ctx.clone());
+    action_record_with(ev, Some(name), loc, None, &ctx, Some((coverage_name, coverage)))
 }
 
 /// `Action.UNKNOWN` (`Action.java:37`): the predicate is `SemanticNode.nullSN`, whose syntax
@@ -365,9 +427,9 @@ fn spec_value(ev: &mut Ev<'_>) -> EvalResult<Value> {
         ));
     }
     let set = |elems: Vec<Value>| Value::set_enum_of(elems, false);
-    let inits = ev.tool().init_actions().iter().map(|a| action_value(ev, a)).collect::<EvalResult<Vec<_>>>();
+    let inits = ev.tool().init_actions().iter().map(|a| spec_action_value(ev, a)).collect::<EvalResult<Vec<_>>>();
     let inits = set(inits?);
-    let actions = ev.tool().actions().iter().map(|a| action_value(ev, a)).collect::<EvalResult<Vec<_>>>();
+    let actions = ev.tool().actions().iter().map(|a| spec_action_value(ev, a)).collect::<EvalResult<Vec<_>>>();
     let actions = set(actions?);
     // `getTemporals()` is the SPECIFICATION's temporal conjuncts, which carry no definition
     // and so report `UnnamedAction`.
@@ -382,12 +444,21 @@ fn spec_value(ev: &mut Ev<'_>) -> EvalResult<Value> {
         })
         .collect::<EvalResult<Vec<_>>>();
     let temporals = set(temporals?);
-    // `.filter(a -> !a.isInternal())`: tlars only ever records the cfg's own invariants.
-    let invariants = ev.tool().invariants.iter().map(|c| check_value(ev, c)).collect::<EvalResult<Vec<_>>>();
+    // `.filter(a -> !a.isInternal())`: the `-inv` invariants are left out.
+    let tool = ev.tool();
+    let model = tool.coverage.as_ref();
+    let invariants = (0..tool.invariants.len())
+        .filter(|&i| !tool.invariants[i].internal)
+        .map(|i| spec_check_value(ev, &tool.invariants[i], model.map(|m| m.invariants[i])))
+        .collect::<EvalResult<Vec<_>>>();
     let invariants = set(invariants?);
-    let implied_inits = ev.tool().implied_inits.iter().map(|c| check_value(ev, c)).collect::<EvalResult<Vec<_>>>();
+    let implied_inits = (0..tool.implied_inits.len())
+        .map(|i| spec_check_value(ev, &tool.implied_inits[i], model.map(|m| m.implied_inits[i])))
+        .collect::<EvalResult<Vec<_>>>();
     let implied_inits = set(implied_inits?);
-    let implied_actions = ev.tool().implied_actions.iter().map(|c| check_value(ev, c)).collect::<EvalResult<Vec<_>>>();
+    let implied_actions = (0..tool.implied_actions.len())
+        .map(|i| spec_check_value(ev, &tool.implied_actions[i], model.map(|m| m.implied_actions[i])))
+        .collect::<EvalResult<Vec<_>>>();
     let implied_actions = set(implied_actions?);
     // `getImpliedTemporals()`, which only a cfg PROPERTY fills; `property2Value` like the
     // other PROPERTY checks.
@@ -402,7 +473,8 @@ fn spec_value(ev: &mut Ev<'_>) -> EvalResult<Value> {
         })
         .collect::<EvalResult<Vec<_>>>();
     let implied_temporals = set(implied_temporals?);
-    let variables = ev.tool().vars().decls.iter().map(|&d| variable_value(ev, d)).collect::<EvalResult<Vec<_>>>();
+    let variables =
+        (0..ev.tool().vars().decls.len()).map(|i| variable_value(ev, i, ev.tool().vars().decls[i])).collect::<EvalResult<Vec<_>>>();
     let variables = set(variables?);
     let action_constraints = ev.tool().action_constraints.iter().map(|c| constraint_value(ev, c)).collect::<EvalResult<Vec<_>>>();
     let action_constraints = set(action_constraints?);

@@ -30,6 +30,10 @@ pub(crate) enum EnumOrder {
 /// `ValueEnumeration`. Stepping may evaluate user code (SetPred), so it takes `ev`.
 pub(crate) struct ValueEnumeration {
     state: EnumState,
+    /// The enumerated value's model under `-coverage`. Only a `SetEnumValue.Enumerator`
+    /// counts into it so far: one secondary count per `nextElement()`, the last `null`
+    /// included.
+    cm: crate::cost::CmId,
 }
 
 /// How a `Product` turns one element per constituent set into one element of the set
@@ -100,7 +104,13 @@ enum EnumState {
 
 impl ValueEnumeration {
     fn of(state: EnumState) -> ValueEnumeration {
-        ValueEnumeration { state }
+        ValueEnumeration { state, cm: crate::cost::CmId::DO_NOT_RECORD }
+    }
+
+    /// `SetEnumValue.Enumerator` over `set`, counting into the set's model.
+    fn set_enum(ev: &mut Ev<'_>, set: &Arc<super::SetEnumValue>) -> EvalResult<ValueEnumeration> {
+        let elems: Box<[Value]> = super::order::normalized(ev, set)?.into();
+        Ok(ValueEnumeration { state: EnumState::Slice { elems, next: 0 }, cm: set.cm.get() })
     }
 
     pub(crate) fn next(&mut self, ev: &mut Ev<'_>) -> EvalResult<Option<Value>> {
@@ -122,6 +132,7 @@ impl ValueEnumeration {
                 Ok(Some(v))
             }
             EnumState::Slice { elems, next } => {
+                ev.cm_add_secondary(self.cm, 1);
                 let v = elems.get(*next).cloned();
                 *next += 1;
                 Ok(v)
@@ -361,8 +372,7 @@ impl Value {
             && !matches!(self, Value::Subset(_) | Value::KSubset(_) | Value::Interval(_) | Value::SetEnum(_));
         if converts {
             let set = self.to_set_enum(ev)?.expect("an enumerable value converts");
-            let elems: Box<[Value]> = super::order::normalized(ev, &set)?.into();
-            return Ok(Some(ValueEnumeration::of(EnumState::Slice { elems, next: 0 })));
+            return ValueEnumeration::set_enum(ev, &set).map(Some);
         }
         self.native_elements(ev).map(Some)
     }
@@ -410,10 +420,13 @@ impl Value {
 
     /// `elements()`: the class's own order, which is what `Ordering.UNDEFINED` asks for.
     fn native_elements(&self, ev: &mut Ev<'_>) -> EvalResult<ValueEnumeration> {
-        let slice = |ev: &mut Ev<'_>, set: &Arc<super::SetEnumValue>| -> EvalResult<ValueEnumeration> {
-            let elems: Box<[Value]> = super::order::normalized(ev, set)?.into();
-            Ok(ValueEnumeration::of(EnumState::Slice { elems, next: 0 }))
-        };
+        let slice = ValueEnumeration::set_enum;
+        // The enumerators of the lazy sets count into the set's model in ways of their own,
+        // which are not ported: a set that has a model stops here rather than count wrong.
+        let has_own_enumerator = !matches!(self, Value::Interval(_) | Value::SetEnum(_));
+        if has_own_enumerator && self.cm() != crate::cost::CmId::DO_NOT_RECORD && self.converted_set().is_none() {
+            return Err(EvalError::unimplemented(format!("-coverage counts of enumerating a {} (M5 unit 7)", self.java_class())));
+        }
         match self {
             Value::Interval(i) => Ok(ValueEnumeration::of(EnumState::Interval { lo: i.lo, next: i64::from(i.lo), hi: i64::from(i.hi) })),
             // `SetEnumValue.Enumerator` normalises in its constructor, so a SetEnum has one

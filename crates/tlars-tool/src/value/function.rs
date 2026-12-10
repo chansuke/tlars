@@ -75,7 +75,7 @@ impl Value {
         match self {
             Value::Tuple(t) => Ok(Some(t.clone())),
             Value::Record(r) => Ok(r.names.is_empty().then(empty_tuple)),
-            Value::FcnRcd(f) => Ok(f.to_tuple()),
+            Value::FcnRcd(f) => Ok(f.to_tuple(ev)),
             Value::FcnLambda(f) => f.to_tuple(ev),
             _ => Ok(None),
         }
@@ -88,14 +88,21 @@ impl Value {
     }
 
     fn to_rcd_inner(&self, ev: &mut Ev<'_>) -> EvalResult<Option<Arc<RecordValue>>> {
-        match self {
-            Value::Record(r) => Ok(Some(r.clone())),
-            Value::Tuple(t) => Ok(t.elems.is_empty().then(empty_rcd)),
-            Value::FcnRcd(f) => f.to_rcd(ev),
+        // A conversion counts the record's fields into the converted value's model, and
+        // the record takes that model (`FcnRcdValue.toRcd`, `FcnLambdaValue.toRcd`).
+        let (rcd, cm) = match self {
+            Value::Record(r) => return Ok(Some(r.clone())),
+            Value::Tuple(t) => return Ok(t.elems.is_empty().then(empty_rcd)),
+            Value::FcnRcd(f) => (f.to_rcd(ev)?, f.cm.get()),
             // `FcnLambdaValue.toRcd` materialises first (`FcnLambdaValue.java:635-649`).
-            Value::FcnLambda(f) => f.to_fcn_rcd(ev)?.to_rcd(ev),
-            _ => Ok(None),
+            Value::FcnLambda(f) => (f.to_fcn_rcd(ev)?.to_rcd(ev)?, f.cm.get()),
+            _ => return Ok(None),
+        };
+        if let Some(r) = &rcd {
+            ev.cm_add_secondary(cm, r.values.len() as u64);
+            r.cm.set(cm);
         }
+        Ok(rcd)
     }
 
     /// `toFcnRcd()`.
@@ -107,14 +114,22 @@ impl Value {
     fn to_fcn_rcd_inner(&self, ev: &mut Ev<'_>) -> EvalResult<Option<Arc<FcnRcdValue>>> {
         match self {
             Value::FcnRcd(f) => Ok(Some(f.clone())),
+            // `TupleValue.toFcnRcd` and `RecordValue.toFcnRcd` count the elements into the
+            // value's model, which the function takes.
             Value::Tuple(t) => {
                 let iv = IntervalValue { lo: 1, hi: t.elems.len() as i32 };
-                Ok(Some(Value::fcn_rcd_interval_arc(iv, t.elems.to_vec())))
+                let f = Value::fcn_rcd_interval_arc(iv, t.elems.to_vec());
+                ev.cm_add_secondary(t.cm.get(), t.elems.len() as u64);
+                f.cm.set(t.cm.get());
+                Ok(Some(f))
             }
             Value::Record(r) => {
                 let (names, values) = record_normalized(ev, r)?;
                 let domain = names.iter().map(|n| Value::Str(*n)).collect();
-                Ok(Some(Value::fcn_rcd_arc(domain, values.to_vec(), true)))
+                let f = Value::fcn_rcd_arc(domain, values.to_vec(), true);
+                ev.cm_add_secondary(r.cm.get(), names.len() as u64);
+                f.cm.set(r.cm.get());
+                Ok(Some(f))
             }
             Value::FcnLambda(f) => f.to_fcn_rcd(ev).map(Some),
             _ => Ok(None),
@@ -280,7 +295,7 @@ impl Value {
 
 /// `TupleValue.EmptyTuple`.
 fn empty_tuple() -> Arc<TupleValue> {
-    Arc::new(TupleValue { elems: Box::new([]), source: Source::none() })
+    Arc::new(TupleValue { elems: Box::new([]), source: Source::none(), cm: crate::cost::CmCell::none() })
 }
 
 /// `RecordValue.EmptyRcd`.
@@ -440,12 +455,13 @@ impl FcnRcdValue {
     }
 
     /// `toTuple()` (`FcnRcdValue.java:620-642`); reads the snapshot, so it does not sort.
-    fn to_tuple(&self) -> Option<Arc<TupleValue>> {
+    /// Only the explicit domain counts into the function's model.
+    fn to_tuple(&self, ev: &mut Ev<'_>) -> Option<Arc<TupleValue>> {
         if let FcnDomain::Interval(iv) = self.domain {
             if iv.lo != 1 && !iv.is_empty() {
                 return None;
             }
-            return Some(Arc::new(TupleValue { elems: self.values.clone(), source: Source::none() }));
+            return Some(Arc::new(TupleValue { elems: self.values.clone(), source: Source::none(), cm: crate::cost::CmCell::none() }));
         }
         let (domain, values) = self.snapshot();
         let domain = domain.expect("an explicit domain");
@@ -462,9 +478,11 @@ impl FcnRcdValue {
             }
             *slot = Some(values[i].clone());
         }
+        ev.cm_add_secondary(self.cm.get(), len as u64);
         Some(Arc::new(TupleValue {
             elems: elems.into_iter().map(|v| v.expect("len distinct indices fill 1..len")).collect(),
             source: Source::none(),
+            cm: self.cm.clone(),
         }))
     }
 
@@ -701,6 +719,9 @@ impl FcnLambdaValue {
             Some((_, _, Value::Interval(iv))) if single => Value::fcn_rcd_interval_arc(*iv, values),
             _ => Value::fcn_rcd_arc(domain, values, false),
         };
+        // `new FcnRcdValue(.., cm)` and `cm.incSecondary(sz)`, before the EXCEPTs.
+        fcn.cm.set(self.cm.get());
+        ev.cm_add_secondary(self.cm.get(), sz as u64);
         if !self.excepts.is_empty() {
             // Fresh cursors, so `toFcnRcd` leaves the carried clauses untouched
             // (`FcnLambdaValue.java:714-733`).
@@ -751,7 +772,9 @@ impl FcnLambdaValue {
                 elems
             }
         };
-        Ok(Some(Arc::new(TupleValue { elems: elems.into_boxed_slice(), source: Source::none() })))
+        // Both branches count the elements into the lambda's model.
+        ev.cm_add_secondary(self.cm.get(), elems.len() as u64);
+        Ok(Some(Arc::new(TupleValue { elems: elems.into_boxed_slice(), source: Source::none(), cm: self.cm.clone() })))
     }
 
     /// `select(arg)` where TLC stores the result in a `Value[]` without a null check.
@@ -781,6 +804,7 @@ impl FcnLambdaValue {
             sets: sets.into_boxed_slice(),
             converted: OnceLock::new(),
             source: Source::none(),
+            cm: crate::cost::CmCell::none(),
         })))
     }
 
@@ -999,6 +1023,7 @@ impl FcnLambdaValue {
             converted: OnceLock::new(),
             // `new FcnLambdaValue(FcnLambdaValue)` copies no source.
             source: Source::none(),
+            cm: crate::cost::CmCell::none(),
         }))
     }
 }

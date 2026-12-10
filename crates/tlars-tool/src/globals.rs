@@ -40,6 +40,9 @@ pub struct TlcGlobals {
     pub width: usize,
     /// `TLCGlobals.warn`.
     pub warn: bool,
+    /// `-coverage`'s interval in minutes, `TLCGlobals.coverageInterval` over the progress
+    /// interval; `Some` is `TLCGlobals.isCoverageEnabled()`.
+    pub coverage: Option<i32>,
     pub max_set_size: i32,
     pub lncheck: LnCheck,
     /// `-Dtlc2.tool.impl.SpecProcessor.aggressiveConstantCaching`.

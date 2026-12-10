@@ -39,19 +39,21 @@ impl<'t> Ev<'t> {
     /// `Tool.enabled(pred, c, s0, s1, subscript, CHANGED)` (`:2965-2970`): `pred` with the
     /// item `subscript' # subscript` waiting behind it, as `ENABLED <<A>>_e` is checked.
     pub(crate) fn enabled_changed(&mut self, pred: ExprId, c: &Ctx, s0: StateRef<'_>, subscript: ExprId) -> EvalResult<bool> {
-        let item = ActItem { pred: subscript, ctx: c, kind: ActKind::Changed, next: Acts::Empty };
-        self.enabled(pred, Acts::Cons(&item), c, s0, &FunState::EMPTY)
+        let item = ActItem { pred: subscript, ctx: c, kind: ActKind::Changed, cm: crate::cost::CmId::DO_NOT_RECORD, next: Acts::Empty };
+        self.with_cm(crate::cost::CmId::DO_NOT_RECORD, |ev| ev.enabled(pred, Acts::Cons(&item), c, s0, &FunState::EMPTY))
     }
 
     /// `Tool.enabled(pred, c, s0, TLCStateFun.Empty)`, with nothing waiting behind it.
     pub(crate) fn enabled_plain(&mut self, pred: ExprId, c: &Ctx, s0: StateRef<'_>) -> EvalResult<bool> {
-        self.enabled(pred, Acts::Empty, c, s0, &FunState::EMPTY)
+        self.with_cm(crate::cost::CmId::DO_NOT_RECORD, |ev| ev.enabled(pred, Acts::Empty, c, s0, &FunState::EMPTY))
     }
 
     /// `Tool.enabled(pred, acts, c, s0, s1)` (`:2977-3036`): `true` where TLC returns a state.
     pub(crate) fn enabled(&mut self, pred: ExprId, acts: Acts<'_>, c: &Ctx, s0: StateRef<'_>, s1: &FunState) -> EvalResult<bool> {
         self.enter(pred)?;
+        let cm = self.cm;
         let r = self.enabled_impl(pred, acts, c, s0, s1);
+        self.cm = cm;
         self.leave(r.as_ref().err().map(|e| &e.kind));
         r
     }
@@ -60,15 +62,27 @@ impl<'t> Ev<'t> {
     fn enabled_impl(&mut self, pred: ExprId, acts: Acts<'_>, c: &Ctx, s0: StateRef<'_>, s1: &FunState) -> EvalResult<bool> {
         let graph = &self.tool().graph;
         match graph.expr(pred) {
-            ExprNode::OpAppl { .. } => self.enabled_appl(pred, acts, c, s0, s1),
+            ExprNode::OpAppl { .. } => {
+                self.cm = self.cm_get(self.cm, pred);
+                self.enabled_appl(pred, acts, c, s0, s1)
+            }
             ExprNode::LetIn { defs, body, .. } => {
                 let body = *body;
-                let c1 = self.let_context(defs, c);
+                let mut c1 = c.clone();
+                for &d in defs.iter() {
+                    let def = graph.op_def(d);
+                    if def.params.is_empty() {
+                        let b = def.body.expect("a LET definition has a body");
+                        let cm = self.cm_get(self.cm, b);
+                        c1 = c1.cons(SymbolRef::OpDef(d), Binding::Thunk(crate::ctx::Thunk::with_cm(b, c1.clone(), true, cm)));
+                    }
+                }
                 self.enabled(body, acts, &c1, s0, s1)
             }
             ExprNode::SubstIn { substs, body, .. } | ExprNode::APSubstIn { substs, body, .. } => {
                 let body = *body;
-                let c1 = self.subst_context(substs, c);
+                let subst_in = matches!(graph.expr(pred), ExprNode::SubstIn { .. }).then_some(pred);
+                let c1 = self.subst_context(substs, c, self.cm, subst_in);
                 self.enabled(body, acts, &c1, s0, s1)
             }
             ExprNode::Label { body, .. } => {
@@ -85,6 +99,10 @@ impl<'t> Ev<'t> {
     /// `enabled(acts, s0, s1)` (`:3039-3069`): pop the next item, or answer "enabled".
     fn enabled_continue(&mut self, acts: Acts<'_>, s0: StateRef<'_>, s1: &FunState) -> EvalResult<bool> {
         let Acts::Cons(item) = acts else { return Ok(true) };
+        self.with_cm(item.cm, |ev| ev.enabled_continue_item(item, s0, s1))
+    }
+
+    fn enabled_continue_item(&mut self, item: &ActItem<'_>, s0: StateRef<'_>, s1: &FunState) -> EvalResult<bool> {
         match item.kind {
             ActKind::Conj(_) | ActKind::Pred => self.enabled(item.pred, item.next, item.ctx, s0, s1),
             ActKind::Unchanged => self.enabled_unchanged(item.pred, item.next, item.ctx, s0, s1),
@@ -121,7 +139,7 @@ impl<'t> Ev<'t> {
                     code = self.opcode(SymbolRef::OpDef(d));
                     if code.is_none() {
                         let body = graph.op_def(d).body.expect("a user definition has a body");
-                        let c1 = self.op_context(d, args, c, true);
+                        let c1 = self.op_context(d, args, c, true, self.cm);
                         return self.enabled(body, acts, &c1, s0, s1);
                     }
                 }
@@ -133,9 +151,10 @@ impl<'t> Ev<'t> {
                 }
                 // Unlike `getNextStatesAppl`, ENABLED never reads a cached `LazyValue`: it
                 // always expands the body (`Tool.java:3115-3118`).
+                // `enabled(lv.expr, acts, lv.con, s0, s1, lv.cm)`.
                 Resolved::Binding(Binding::Thunk(t)) => {
                     let (e, tc) = (t.expr, t.ctx.clone());
-                    return self.enabled(e, acts, &tc, s0, s1);
+                    return self.with_cm(t.cm, |ev| ev.enabled(e, acts, &tc, s0, s1));
                 }
                 other => {
                     let v = self.apply_resolved(other, op, pred, args, c, s0, StateRef::Fun(s1), EvalControl::ENABLED)?;
@@ -157,7 +176,8 @@ impl<'t> Ev<'t> {
         };
         match code {
             Builtin::AngleAct => {
-                let item = ActItem { pred: args[1].expect_expr(), ctx: c, kind: ActKind::Changed, next: acts };
+                let sub = args[1].expect_expr();
+                let item = ActItem { pred: sub, ctx: c, kind: ActKind::Changed, cm: self.cm_get(self.cm, sub), next: acts };
                 self.enabled(arg(0), Acts::Cons(&item), c, s0, s1)
             }
             Builtin::BoundedExists => {
@@ -400,7 +420,7 @@ impl<'t> Ev<'t> {
         let name = self.var_name(var);
         let lval = s1.lookup(name).cloned();
         let rval = self.eval(args[1].expect_expr(), c, s0, StateRef::Fun(s1), EvalControl::ENABLED)?;
-        let rval = if subset { self.set_source(args[1].expect_expr(), crate::value::subset(rval)) } else { rval };
+        let rval = if subset { self.set_source(args[1].expect_expr(), crate::value::subset(rval).with_cm(self.cm)) } else { rval };
         match lval {
             None => {
                 // A `SubsetValue` is always enumerable, so only `\in` checks (`:3443-3446`).
@@ -438,7 +458,8 @@ impl<'t> Ev<'t> {
         match rest.split_last() {
             None => k(self, acts),
             Some((last, init)) => {
-                let item = ActItem { pred: last.expect_expr(), ctx: c, kind: ActKind::Conj(rest.len() as u32), next: acts };
+                let pred = last.expect_expr();
+                let item = ActItem { pred, ctx: c, kind: ActKind::Conj(rest.len() as u32), cm: self.cm_get(self.cm, pred), next: acts };
                 self.push_enabled_conjuncts(init, c, Acts::Cons(&item), k)
             }
         }
@@ -458,7 +479,7 @@ impl<'t> Ev<'t> {
         match rest.split_first() {
             None => self.enabled(body, acts, first, s0, s1),
             Some((next, tail)) => {
-                let item = ActItem { pred: body, ctx: next, kind: ActKind::Pred, next: acts };
+                let item = ActItem { pred: body, ctx: next, kind: ActKind::Pred, cm: self.cm_get(self.cm, body), next: acts };
                 self.push_enabled_forall(body, tail, Acts::Cons(&item), s0, s1, first)
             }
         }
@@ -467,7 +488,10 @@ impl<'t> Ev<'t> {
     /// `enabledUnchanged` (`:3509-3600`).
     fn enabled_unchanged(&mut self, expr: ExprId, acts: Acts<'_>, c: &Ctx, s0: StateRef<'_>, s1: &FunState) -> EvalResult<bool> {
         self.enter(expr)?;
+        let cm = self.cm;
+        self.cm = self.cm_get(cm, expr);
         let r = self.enabled_unchanged_impl(expr, acts, c, s0, s1);
+        self.cm = cm;
         self.leave(r.as_ref().err().map(|e| &e.kind));
         r
     }
@@ -546,7 +570,8 @@ impl<'t> Ev<'t> {
         match rest.split_first() {
             None => k(self, acts),
             Some((first, tail)) => {
-                let item = ActItem { pred: first.expect_expr(), ctx: c, kind: ActKind::Unchanged, next: acts };
+                let pred = first.expect_expr();
+                let item = ActItem { pred, ctx: c, kind: ActKind::Unchanged, cm: self.cm_get(self.cm, pred), next: acts };
                 self.push_enabled_unchanged(tail, c, Acts::Cons(&item), k)
             }
         }

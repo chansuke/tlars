@@ -351,6 +351,7 @@ fn globals(session: &Session<'_>) -> TlcGlobals {
         enum_bound: 2000,
         width: 80,
         warn: o.warnings_enabled,
+        coverage: o.coverage_minutes,
         max_set_size: o.max_set_size.unwrap_or(1_000_000),
         lncheck: o.lncheck,
         aggressive_constant_caching: session.property_is_true("tlc2.tool.impl.SpecProcessor.aggressiveConstantCaching"),

@@ -27,6 +27,8 @@ pub(crate) struct ActItem<'a> {
     pub(crate) pred: ExprId,
     pub(crate) ctx: &'a Ctx,
     pub(crate) kind: ActKind,
+    /// `ActionItemList.cm`: `cm.get(pred)` of the model the item was consed under.
+    pub(crate) cm: crate::cost::CmId,
     pub(crate) next: Acts<'a>,
 }
 
@@ -63,7 +65,8 @@ impl<'t> Ev<'t> {
         // `TLCState.Empty.createEmpty()`: a fresh successor carries no `TLCDefer`.
         self.locals.deferred = None;
         let mut s1 = PartialState::successor_of(s0.len(), s0);
-        self.next_wrapped(action, &action.wraps, s0, &mut s1, sink)
+        let cm = self.next_cm(action.id());
+        self.with_cm(cm, |ev| ev.next_wrapped(action, &action.wraps, s0, &mut s1, sink))
     }
 
     /// The `getNextStates` calls on the `Specs.addSubsts` wrappers, each a frame of the
@@ -91,7 +94,9 @@ impl<'t> Ev<'t> {
         sink: &mut dyn NextSink,
     ) -> Flow {
         self.enter_generator(pred)?;
+        let cm = self.cm;
         let r = self.next_impl_inner(a, pred, acts, c, s0, s1, sink);
+        self.cm = cm;
         self.leave_generator(r.as_ref().err());
         r
     }
@@ -109,7 +114,10 @@ impl<'t> Ev<'t> {
     ) -> Flow {
         let tool = self.tool;
         match tool.graph().expr(pred) {
-            ExprNode::OpAppl { .. } => self.next_appl(a, pred, acts, c, s0, s1, sink),
+            ExprNode::OpAppl { .. } => {
+                self.cm = self.cm_get(self.cm, pred);
+                self.next_appl(a, pred, acts, c, s0, s1, sink)
+            }
             ExprNode::LetIn { body, .. } | ExprNode::Label { body, .. } => self.next_impl(a, *body, acts, c, s0, s1, sink),
             ExprNode::SubstIn { .. } | ExprNode::APSubstIn { .. } => self.next_subst_in(a, pred, acts, c, s0, s1, sink),
             _ => Err(self.not_boolean_next(pred, c).into()),
@@ -139,7 +147,7 @@ impl<'t> Ev<'t> {
                     code = self.opcode(tlars_sany::graph::SymbolRef::OpDef(d));
                     if code.is_none() {
                         let body = graph.op_def(d).body.expect("a user definition has a body");
-                        let c1 = self.op_context(d, args, c, true);
+                        let c1 = self.op_context(d, args, c, true, self.cm);
                         return self.next_impl(a, body, acts, &c1, s0, s1, sink);
                     }
                 }
@@ -151,9 +159,10 @@ impl<'t> Ev<'t> {
                 }
                 Resolved::Binding(Binding::Thunk(t)) => {
                     match t.cached(self, StateRef::Full(s0), StateRef::Partial(s1), EvalControl::CLEAR) {
+                        // `getNextStates(action, lv.expr, acts, lv.con, s0, s1, nss, lv.cm)`.
                         None => {
                             let (e, tc) = (t.expr, t.ctx.clone());
-                            return self.next_impl(a, e, acts, &tc, s0, s1, sink);
+                            return self.with_cm(t.cm, |ev| ev.next_impl(a, e, acts, &tc, s0, s1, sink));
                         }
                         Some(v) => return self.next_filter(a, pred, acts, s0, s1, sink, v),
                     }
@@ -261,6 +270,7 @@ impl<'t> Ev<'t> {
                     .into());
                 }
                 let mut other = None;
+                // Each arm counts into `cm.get(args[i])`, OTHER into the last arm's.
                 for a_i in args.iter() {
                     let pair = a_i.expect_expr();
                     let ExprNode::OpAppl { args: pair_args, .. } = graph.expr(pair) else { unreachable!("CASE arms are $Pair") };
@@ -269,9 +279,14 @@ impl<'t> Ev<'t> {
                         ExprOrOpArg::Absent => other = Some(pair_args[1].expect_expr()),
                         guard => {
                             let guard = guard.expect_expr();
-                            let v = self.eval(guard, c, StateRef::Full(s0), StateRef::Partial(s1), EvalControl::CLEAR)?;
+                            let arm_cm = self.cm_get(self.cm, pair);
+                            let v = self
+                                .with_cm(arm_cm, |ev| ev.eval(guard, c, StateRef::Full(s0), StateRef::Partial(s1), EvalControl::CLEAR))?;
                             match v {
-                                Value::Bool(true) => return self.next_impl(a, pair_args[1].expect_expr(), acts, c, s0, s1, sink),
+                                Value::Bool(true) => {
+                                    let arm = pair_args[1].expect_expr();
+                                    return self.with_cm(arm_cm, |ev| ev.next_impl(a, arm, acts, c, s0, s1, sink));
+                                }
                                 Value::Bool(false) => {}
                                 _ => {
                                     let arm = pair_args[1].expect_expr();
@@ -287,7 +302,11 @@ impl<'t> Ev<'t> {
                     }
                 }
                 match other {
-                    Some(e) => self.next_impl(a, e, acts, c, s0, s1, sink),
+                    Some(e) => {
+                        let last = args[args.len() - 1].expect_expr();
+                        let cm = self.cm_get(self.cm, last);
+                        self.with_cm(cm, |ev| ev.next_impl(a, e, acts, c, s0, s1, sink))
+                    }
                     None => {
                         let reason = format!(
                             "In computing next states, TLC encountered a CASE with no conditions true.\n{}",
@@ -304,7 +323,8 @@ impl<'t> Ev<'t> {
                     Value::FcnLambda(l) if l.converted.get().is_none() => {
                         let c1 = self.fcn_context(l, args, c, StateRef::Full(s0), StateRef::Partial(s1), EvalControl::CLEAR)?;
                         let body = l.body;
-                        return self.next_impl(a, body, acts, &c1, s0, s1, sink);
+                        // `getNextStates(action, fcn.body, acts, c1, s0, s1, nss, fcn.cm)`.
+                        return self.with_cm(l.cm.get(), |ev| ev.next_impl(a, body, acts, &c1, s0, s1, sink));
                     }
                     Value::FcnLambda(l) => Value::FcnRcd(l.converted.get().expect("just checked").clone()),
                     _ => fval.clone(),
@@ -329,7 +349,8 @@ impl<'t> Ev<'t> {
                 if b { self.next_continue(a, acts, s0, s1, sink) } else { Ok(()) }
             }
             Builtin::AngleAct => {
-                let item = ActItem { pred: args[1].expect_expr(), ctx: c, kind: ActKind::Changed, next: acts };
+                let sub = args[1].expect_expr();
+                let item = ActItem { pred: sub, ctx: c, kind: ActKind::Changed, cm: self.cm_get(self.cm, sub), next: acts };
                 self.next_impl(a, arg(0), Acts::Cons(&item), c, s0, s1, sink)
             }
             // `[A]_e`: A's successors, then the stuttering step.
@@ -415,7 +436,11 @@ impl<'t> Ev<'t> {
             return self.next_continue(a, acts, s0, s1, sink);
         };
         let rval = self.eval(args[1].expect_expr(), c, StateRef::Full(s0), StateRef::Partial(s1), EvalControl::CLEAR)?;
-        let rval = if kind == Assign::Subseteq { self.set_source(args[1].expect_expr(), crate::value::subset(rval)) } else { rval };
+        let rval = if kind == Assign::Subseteq {
+            self.set_source(args[1].expect_expr(), crate::value::subset(rval).with_cm(self.cm))
+        } else {
+            rval
+        };
         let bound = s1.lookup(slot).cloned();
         match (kind, bound) {
             (Assign::Eq, None) => {
@@ -497,7 +522,8 @@ impl<'t> Ev<'t> {
         match rest.split_last() {
             None => k(self, acts),
             Some((last, init)) => {
-                let item = ActItem { pred: last.expect_expr(), ctx: c, kind: ActKind::Conj(rest.len() as u32), next: acts };
+                let pred = last.expect_expr();
+                let item = ActItem { pred, ctx: c, kind: ActKind::Conj(rest.len() as u32), cm: self.cm_get(self.cm, pred), next: acts };
                 self.push_conjuncts(init, c, Acts::Cons(&item), k)
             }
         }
@@ -520,20 +546,35 @@ impl<'t> Ev<'t> {
         match rest.split_first() {
             None => self.next_impl(a, body, acts, first, s0, s1, sink),
             Some((next, tail)) => {
-                let item = ActItem { pred: body, ctx: next, kind: ActKind::Pred, next: acts };
+                let item = ActItem { pred: body, ctx: next, kind: ActKind::Pred, cm: self.cm_get(self.cm, body), next: acts };
                 self.push_forall(a, body, tail, Acts::Cons(&item), s0, s1, sink, first)
             }
         }
     }
 
-    /// `getNextStates0`: pop the next item, or emit the finished successor.
+    /// `getNextStates(action, acts, s0, s1, nss, cm)`: `getNextStates0`, and under
+    /// `-coverage` one count into `cm` when that produced a successor.
     pub(crate) fn next_continue(&mut self, a: &Action, acts: Acts<'_>, s0: &State, s1: &mut PartialState, sink: &mut dyn NextSink) -> Flow {
+        let cm = self.cm;
+        let before = self.emitted();
+        let r = self.next_continue0(a, acts, s0, s1, sink);
+        self.cm = cm;
+        if r.is_ok() && self.emitted() != before {
+            self.cm_add(cm, 1);
+        }
+        r
+    }
+
+    /// `getNextStates0`: pop the next item, or emit the finished successor.
+    fn next_continue0(&mut self, a: &Action, acts: Acts<'_>, s0: &State, s1: &mut PartialState, sink: &mut dyn NextSink) -> Flow {
         let Acts::Cons(item) = acts else {
-            return sink.add_next(self, s0, a.id(), s1);
+            self.note_emitted();
+            return self.with_cm(crate::cost::CmId::DO_NOT_RECORD, |ev| sink.add_next(ev, s0, a.id(), s1));
         };
         if self.tool.globals().warn && s1.all_assigned() {
             return self.next_all_assigned(a, acts, s0, s1, sink);
         }
+        self.cm = item.cm;
         match item.kind {
             ActKind::Conj(_) | ActKind::Pred => self.next_impl(a, item.pred, item.next, item.ctx, s0, s1, sink),
             ActKind::Unchanged => self.process_unchanged(a, item.pred, item.next, item.ctx, s0, s1, sink),
@@ -549,6 +590,7 @@ impl<'t> Ev<'t> {
     fn next_all_assigned(&mut self, a: &Action, acts: Acts<'_>, s0: &State, s1: &mut PartialState, sink: &mut dyn NextSink) -> Flow {
         let mut acts = acts;
         while let Acts::Cons(item) = acts {
+            self.cm = item.cm;
             match item.kind {
                 ActKind::Conj(_) | ActKind::Pred => {
                     let v = self.eval(item.pred, item.ctx, StateRef::Full(s0), StateRef::Partial(s1), EvalControl::CLEAR)?;
@@ -562,7 +604,7 @@ impl<'t> Ev<'t> {
                             .into());
                     };
                     if !b {
-                        return sink.add_unsatisfied(self, s0, a.id(), s1);
+                        return self.with_cm(crate::cost::CmId::DO_NOT_RECORD, |ev| sink.add_unsatisfied(ev, s0, a.id(), s1));
                     }
                 }
                 ActKind::Unchanged => return self.process_unchanged(a, item.pred, item.next, item.ctx, s0, s1, sink),
@@ -576,7 +618,8 @@ impl<'t> Ev<'t> {
             }
             acts = item.next;
         }
-        sink.add_next(self, s0, a.id(), s1)
+        self.note_emitted();
+        self.with_cm(crate::cost::CmId::DO_NOT_RECORD, |ev| sink.add_next(ev, s0, a.id(), s1))
     }
 
     /// `processUnchanged`: bind unbound primed vars to their s0 values, test bound ones.
@@ -592,7 +635,11 @@ impl<'t> Ev<'t> {
         sink: &mut dyn NextSink,
     ) -> Flow {
         self.enter_generator(expr)?;
+        let cm = self.cm;
+        // `processUnchangedImpl`: `cm = cm.get(expr)`.
+        self.cm = self.cm_get(cm, expr);
         let r = self.process_unchanged_inner(a, expr, acts, c, s0, s1, sink);
+        self.cm = cm;
         self.leave_generator(r.as_ref().err());
         r
     }
@@ -679,7 +726,8 @@ impl<'t> Ev<'t> {
         match rest.split_last() {
             None => k(self, acts),
             Some((last, init)) => {
-                let item = ActItem { pred: last.expect_expr(), ctx: c, kind: ActKind::Unchanged, next: acts };
+                let pred = last.expect_expr();
+                let item = ActItem { pred, ctx: c, kind: ActKind::Unchanged, cm: self.cm_get(self.cm, pred), next: acts };
                 self.push_unchanged(init, c, Acts::Cons(&item), k)
             }
         }
@@ -703,7 +751,8 @@ impl<'t> Ev<'t> {
             unreachable!("only a SubstIn reaches here")
         };
         let body = *body;
-        let c1 = self.subst_context(substs, c);
+        let subst_in = matches!(graph.expr(pred), ExprNode::SubstIn { .. }).then_some(pred);
+        let c1 = self.subst_context(substs, c, self.cm, subst_in);
         self.next_impl(a, body, acts, &c1, s0, s1, sink)
     }
 }
