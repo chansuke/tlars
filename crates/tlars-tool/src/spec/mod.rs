@@ -156,6 +156,8 @@ pub fn build_tool(input: ToolInput<'_>) -> Result<Tool, SpecError> {
         stdin: tlars_java::sync::Mutex::new(stdin),
         main_checker: std::sync::OnceLock::new(),
         simulator: std::sync::OnceLock::new(),
+        next_state_spec: None,
+        coverage: None,
     };
     let mut defns = defns;
     // `SpecProcessor.snapshot`, taken before `processConstantDefns` and reached through
@@ -940,6 +942,7 @@ fn process_config(
                     expr: def.body.expect("a user definition has a body"),
                     ctx: Ctx::EMPTY,
                     op_def: Some(*d),
+                    internal: true,
                 });
             }
             tlars_sany::graph::DebuggerExpr::Failed(cause) => {
@@ -1012,6 +1015,14 @@ fn process_config(
     tool.init_actions =
         init_preds.iter().enumerate().map(|(i, p)| crate::actions::init_action(&graph, i, p.expr, &p.ctx, p.op_def, &p.wraps)).collect();
     tool.actions = actions.into();
+    tool.next_state_spec = next_pred.map(|p| (p.expr, p.ctx));
+    // `AbstractChecker`'s constructor: `CostModelCreator.create(tool)` before the search.
+    if tool.globals.coverage.is_some() {
+        let mut locals = WorkerLocals::new(0, tool.globals.seed);
+        let mut ev = tool.ev(&mut locals, out);
+        let model = crate::coverage::create(&mut ev).map_err(uncaught)?;
+        tool.coverage = Some(model);
+    }
     Ok(())
 }
 
@@ -1047,7 +1058,14 @@ struct PassCheck {
 
 impl PassCheck {
     fn into_named(self) -> NamedCheck {
-        NamedCheck { name: self.name, shown: self.shown.into(), expr: self.pred.expr, ctx: self.pred.ctx, op_def: self.pred.op_def }
+        NamedCheck {
+            name: self.name,
+            shown: self.shown.into(),
+            expr: self.pred.expr,
+            ctx: self.pred.ctx,
+            op_def: self.pred.op_def,
+            internal: false,
+        }
     }
 }
 
@@ -1163,7 +1181,7 @@ impl ConfigPass {
         match graph.expr(pred) {
             ExprNode::SubstIn { substs, body, .. } | ExprNode::APSubstIn { substs, body, .. } => {
                 let body = *body;
-                let c1 = tool.ev(&mut locals, out).subst_context(substs, c);
+                let c1 = tool.ev(&mut locals, out).subst_context(substs, c, crate::cost::CmId::DO_NOT_RECORD, None);
                 self.wraps.push(pred);
                 let r = self.config_props(name, config_name, body, &c1, true, tool, out);
                 self.wraps.pop();
@@ -1217,7 +1235,7 @@ impl ConfigPass {
                 && !substituted
             {
                 let body = graph.op_def(d).body.expect("just checked");
-                let c1 = tool.ev(&mut locals, out).op_context(d, &args, c, false);
+                let c1 = tool.ev(&mut locals, out).op_context(d, &args, c, false, crate::cost::CmId::DO_NOT_RECORD);
                 return self.config_props(op_name, config_name, body, &c1, substituted, tool, out);
             }
             match code {
@@ -1367,7 +1385,7 @@ impl ConfigPass {
                 let mut locals = WorkerLocals::new(0, tool.globals.seed);
                 let c1 = {
                     let mut ev = tool.ev(&mut locals, out);
-                    ev.subst_context(substs, c)
+                    ev.subst_context(substs, c, crate::cost::CmId::DO_NOT_RECORD, None)
                 };
                 // `subs.cons(pred1)`: from here on the formula is under a substitution.
                 self.wraps.push(pred);
@@ -1433,7 +1451,7 @@ impl ConfigPass {
                 let mut locals = WorkerLocals::new(0, tool.globals.seed);
                 let c1 = {
                     let mut ev = tool.ev(&mut locals, out);
-                    ev.op_context(d, args, c, false)
+                    ev.op_context(d, args, c, false, crate::cost::CmId::DO_NOT_RECORD)
                 };
                 return self.config_spec(body, &c1, substituted, tool, out);
             }
@@ -1618,7 +1636,7 @@ fn collect_subscript(ev: &mut crate::eval::Ev<'_>, subscript: ExprId, c: &Ctx, f
                 None => match ev.lookup(op, c, StateRef::Empty, false) {
                     crate::eval::expr::Resolved::UserOp(d) | crate::eval::expr::Resolved::Binding(crate::ctx::Binding::OpDef(d)) => {
                         let Some(body) = graph.op_def(d).body else { return Ok(()) };
-                        let c1 = ev.op_context(d, &args, c, false);
+                        let c1 = ev.op_context(d, &args, c, false, crate::cost::CmId::DO_NOT_RECORD);
                         collect_subscript(ev, body, &c1, found)
                     }
                     crate::eval::expr::Resolved::Binding(crate::ctx::Binding::Thunk(t)) => {
@@ -1632,7 +1650,7 @@ fn collect_subscript(ev: &mut crate::eval::Ev<'_>, subscript: ExprId, c: &Ctx, f
         }
         ExprNode::SubstIn { substs, body, .. } | ExprNode::APSubstIn { substs, body, .. } => {
             let body = *body;
-            let c1 = ev.subst_context(substs, c);
+            let c1 = ev.subst_context(substs, c, crate::cost::CmId::DO_NOT_RECORD, None);
             collect_subscript(ev, body, &c1, found)
         }
         ExprNode::LetIn { body, .. } | ExprNode::Label { body, .. } => collect_subscript(ev, *body, c, found),
@@ -1658,6 +1676,7 @@ fn named_checks(names: &[String], tool: &Tool, defns: &Defns, out: &dyn Report, 
                     expr: body,
                     ctx: Ctx::EMPTY,
                     op_def: Some(d),
+                    internal: false,
                 });
             }
             None => {
@@ -1805,6 +1824,7 @@ fn config_postconditions(config: &ModelConfig, tool: &Tool, defns: &Defns, out: 
                     expr: body,
                     ctx: Ctx::EMPTY,
                     op_def: Some(d),
+                    internal: false,
                 });
             }
             // `processModuleOverrides` puts a `defns` entry only for a definition that has a
@@ -1834,6 +1854,7 @@ fn cli_postconditions(extras: &CliSpecExtras, tool: &Tool, out: &dyn Report) -> 
                 expr: graph.op_def(d).body.expect("a user definition has a body"),
                 ctx: Ctx::EMPTY,
                 op_def: Some(d),
+                internal: false,
             }),
             Err(message) => {
                 let text = out.text(Ec::GENERAL, &[&message]);
@@ -1860,6 +1881,7 @@ fn cli_view(extras: &CliSpecExtras, tool: &Tool) -> Result<Option<NamedCheck>, S
         expr: def.body.expect("a user definition has a body"),
         ctx: Ctx::EMPTY,
         op_def: Some(d),
+        internal: false,
     }))
 }
 
@@ -2107,7 +2129,14 @@ fn config_view(config: &ModelConfig, tool: &Tool, defns: &Defns) -> Result<Optio
                 });
             }
             let body = graph.op_def(d).body.expect("a user definition has a body");
-            Ok(Some(NamedCheck { name: graph.interner().intern(name), shown: name.into(), expr: body, ctx: Ctx::EMPTY, op_def: Some(d) }))
+            Ok(Some(NamedCheck {
+                name: graph.interner().intern(name),
+                shown: name.into(),
+                expr: body,
+                ctx: Ctx::EMPTY,
+                op_def: Some(d),
+                internal: false,
+            }))
         }
         Some(_) => Err(SpecError::Config {
             ec: Ec::TLC_CONFIG_ID_MUST_NOT_BE_CONSTANT,

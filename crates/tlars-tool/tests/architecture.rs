@@ -13,10 +13,10 @@ use std::path::{Path, PathBuf};
 
 /// Lowest first. A module may import from its own layer and the layers below.
 const TOOL_LAYERS: &[&[&str]] = &[
-    &["fp64", "fp64_polys", "error", "globals"],
+    &["fp64", "fp64_polys", "error", "globals", "cost"],
     &["value", "state", "ctx"],
     &["actions", "effects", "symmetry"],
-    &["eval", "modules", "spec", "tool", "live"],
+    &["eval", "modules", "spec", "tool", "live", "coverage"],
 ];
 
 /// `(from, to)` imports in `tlars-tool` that point up a layer, as they stood when the check

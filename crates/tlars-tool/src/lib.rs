@@ -7,6 +7,8 @@
 //! about *how* evaluation works stays private.
 
 mod actions;
+mod cost;
+mod coverage;
 mod ctx;
 mod effects;
 mod error;
