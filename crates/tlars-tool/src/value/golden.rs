@@ -86,6 +86,7 @@ fn globals(poly: usize) -> crate::globals::TlcGlobals {
         enum_bound: 2000,
         width: 80,
         warn: true,
+        coverage: None,
         max_set_size: 1_000_000,
         lncheck: crate::globals::LnCheck::Final,
         aggressive_constant_caching: false,

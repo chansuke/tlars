@@ -58,8 +58,10 @@ impl Value {
         if elems.len() == 0 {
             return Ok(other.clone());
         }
+        // `new SetCupValue(this, set, cm)`: the lazy union takes the receiver's model; the
+        // eager one below is built without one.
         if !other.is_reducible() {
-            return Ok(lazy_cup(self.clone(), other.clone()));
+            return Ok(lazy_cup(self.clone(), other.clone()).with_cm(self.cm()));
         }
         let mut vals = ValueVec::new(ev);
         for i in 0..elems.len() {
@@ -106,7 +108,7 @@ impl Value {
                 vals.push(elem)?;
             }
         }
-        Ok(Value::set_enum_of(vals.into_vec(), is_norm))
+        Ok(Value::set_enum_of(vals.into_vec(), is_norm).with_cm(self.cm()))
     }
 
     /// `isSubsetEq(other)` (`EnumerableValue.java:44-60`), with the two overrides that
@@ -150,7 +152,12 @@ impl Value {
             _ => false,
         };
         if !combinable {
-            return Ok(Value::Union(Arc::new(UnionValue { set: self.clone(), converted: OnceLock::new(), source: Source::none() })));
+            return Ok(Value::Union(Arc::new(UnionValue {
+                set: self.clone(),
+                converted: OnceLock::new(),
+                source: Source::none(),
+                cm: crate::cost::CmCell::of(self.cm()),
+            })));
         }
         let Value::SetEnum(outer) = self else { unreachable!("combinable implies a SetEnum") };
         let mut vals = ValueVec::new(ev);
@@ -171,38 +178,67 @@ impl Value {
                 }
             }
         }
-        Ok(Value::set_enum_of(vals.into_vec(), false))
+        Ok(Value::set_enum_of(vals.into_vec(), false).with_cm(self.cm()))
     }
 }
 
 /// `new SetCupValue(set1, set2)`.
 pub(crate) fn lazy_cup(left: Value, right: Value) -> Value {
-    Value::SetCup(Arc::new(SetBinValue { left, right, converted: OnceLock::new(), source: Source::none() }))
+    Value::SetCup(Arc::new(SetBinValue {
+        left,
+        right,
+        converted: OnceLock::new(),
+        source: Source::none(),
+        cm: crate::cost::CmCell::none(),
+    }))
 }
 
 /// `new SetCapValue(set1, set2)`.
 pub(crate) fn lazy_cap(left: Value, right: Value) -> Value {
-    Value::SetCap(Arc::new(SetBinValue { left, right, converted: OnceLock::new(), source: Source::none() }))
+    Value::SetCap(Arc::new(SetBinValue {
+        left,
+        right,
+        converted: OnceLock::new(),
+        source: Source::none(),
+        cm: crate::cost::CmCell::none(),
+    }))
 }
 
 /// `new SetDiffValue(set1, set2)`.
 pub(crate) fn lazy_diff(left: Value, right: Value) -> Value {
-    Value::SetDiff(Arc::new(SetBinValue { left, right, converted: OnceLock::new(), source: Source::none() }))
+    Value::SetDiff(Arc::new(SetBinValue {
+        left,
+        right,
+        converted: OnceLock::new(),
+        source: Source::none(),
+        cm: crate::cost::CmCell::none(),
+    }))
 }
 
 /// `new SubsetValue(set)`: `SUBSET S` is never built eagerly.
 pub(crate) fn subset(base: Value) -> Value {
-    Value::Subset(Arc::new(SubsetValue { base, converted: OnceLock::new(), source: Source::none() }))
+    Value::Subset(Arc::new(SubsetValue { base, converted: OnceLock::new(), source: Source::none(), cm: crate::cost::CmCell::none() }))
 }
 
 /// `new SetOfTuplesValue(sets)`.
 pub(crate) fn set_of_tuples(sets: Vec<Value>) -> Value {
-    Value::SetOfTuples(Arc::new(SetOfTuplesValue { sets: sets.into_boxed_slice(), converted: OnceLock::new(), source: Source::none() }))
+    Value::SetOfTuples(Arc::new(SetOfTuplesValue {
+        sets: sets.into_boxed_slice(),
+        converted: OnceLock::new(),
+        source: Source::none(),
+        cm: crate::cost::CmCell::none(),
+    }))
 }
 
 /// `new SetOfFcnsValue(domain, range)`.
 pub(crate) fn set_of_fcns(domain: Value, range: Value) -> Value {
-    Value::SetOfFcns(Arc::new(SetOfFcnsValue { domain, range, converted: OnceLock::new(), source: Source::none() }))
+    Value::SetOfFcns(Arc::new(SetOfFcnsValue {
+        domain,
+        range,
+        converted: OnceLock::new(),
+        source: Source::none(),
+        cm: crate::cost::CmCell::none(),
+    }))
 }
 
 /// `new SetOfRcdsValue(names, values, false)`, whose constructor sorts the fields by name
@@ -248,5 +284,6 @@ pub(crate) fn set_of_rcds(ev: &mut Ev<'_>, names: Vec<Atom>, sets: Vec<Value>) -
         sets: sets.into_boxed_slice(),
         converted: OnceLock::new(),
         source: Source::none(),
+        cm: crate::cost::CmCell::none(),
     })))
 }

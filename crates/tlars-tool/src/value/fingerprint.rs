@@ -273,6 +273,7 @@ mod tests {
                 set: set(vec![set(vec![int(1)]), set(vec![int(2), int(1)])]),
                 converted: Default::default(),
                 source: crate::value::Source::none(),
+                cm: crate::cost::CmCell::none(),
             })),
             crate::value::set_of_fcns(set(vec![int(1), int(2)]), set(vec![Value::Bool(false), Value::Bool(true)])),
             crate::value::set_of_tuples(vec![set(vec![int(1), int(2)]), set(vec![s("a")])]),
