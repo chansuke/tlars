@@ -362,8 +362,14 @@ impl Freezer {
     }
 }
 
-/// The graph of every module in `table`, rooted at its root module.
-pub(crate) fn freeze(table: &J<ExternalModuleTable>, interner: Arc<Interner>) -> JResult<graph::SemanticGraph> {
+/// The graph of every module in `table` and of the `extra` modules that are not in it,
+/// rooted at the table's root module, with the ids of `ops`.
+pub(crate) fn freeze(
+    table: &J<ExternalModuleTable>,
+    extra: &[J<SemanticNodeObj>],
+    ops: &[J<SemanticNodeObj>],
+    interner: Arc<Interner>,
+) -> JResult<(graph::SemanticGraph, Vec<graph::OpDefId>)> {
     let mut f = Freezer {
         parts: GraphParts::default(),
         module_slots: Vec::new(),
@@ -381,9 +387,13 @@ pub(crate) fn freeze(table: &J<ExternalModuleTable>, interner: Arc<Interner>) ->
     for m in nodes(table.getModuleNodes()?) {
         f.module(&m);
     }
+    for m in extra {
+        f.module(m);
+    }
     let root = f.module(&table.getRootModule()?);
+    let op_ids = ops.iter().map(|d| f.op_def(d)).collect::<JResult<Vec<_>>>()?;
     f.drain()?;
     f.parts.modules = f.module_slots.into_iter().map(|m| m.expect("every module filled")).collect();
     f.parts.exprs = f.expr_slots.into_iter().map(|e| e.expect("every expression filled")).collect();
-    Ok(graph::SemanticGraph::from_parts(f.parts, root, interner))
+    Ok((graph::SemanticGraph::from_parts(f.parts, root, interner), op_ids))
 }

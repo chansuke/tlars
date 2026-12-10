@@ -22,6 +22,9 @@ pub(crate) struct LoadJob {
     pub(crate) suppressed_codes: Vec<SanyErrorCode>,
     pub(crate) messages_as_errors: Vec<SanyErrorCode>,
     pub(crate) host: crate::Host,
+    pub(crate) extra_root_extends: Vec<String>,
+    /// The `-inv` expressions, which `TLCDebuggerExpression.process` turns into operators.
+    pub(crate) debugger_exprs: Vec<String>,
 }
 
 /// One `println` by `SimpleSanyOutput`, or one to TLC's `ToolIO.out` or `ToolIO.err`.
@@ -49,6 +52,7 @@ pub(crate) fn load_on_this_thread(job: LoadJob, tx: Sender<ConsoleLine>) -> Resu
     CONSOLE.with(|c| *c.borrow_mut() = Some(tx));
     support::enter(&job.interner);
     support::set_host(job.host.clone());
+    support::set_extra_root_extends(job.extra_root_extends.clone());
     let result = run(&job);
     CONSOLE.with(|c| *c.borrow_mut() = None);
     match result {
@@ -91,5 +95,25 @@ fn run(job: &LoadJob) -> JResult<Result<graph::SemanticGraph, SanyFailed>> {
     if exit != SanyExitCode::Ok {
         return Ok(Err(SanyFailed::Exit(exit.code())));
     }
-    Ok(Ok(super::freeze::freeze(&spec.getExternalModuleTable()?, job.interner.clone())?))
+    let table = spec.getExternalModuleTable()?;
+    let root = table.getRootModule()?;
+    let mut processed = Vec::new();
+    for expr in &job.debugger_exprs {
+        processed.push(super::debugger_expr::process(&table, &root, expr)?);
+    }
+    let (mut extra, mut ops) = (Vec::new(), Vec::new());
+    for p in &processed {
+        if let super::debugger_expr::Processed::Op { op, module } = p {
+            extra.extend(module.iter().cloned());
+            ops.push(op.clone());
+        }
+    }
+    let (mut graph, op_ids) = super::freeze::freeze(&table, &extra, &ops, job.interner.clone())?;
+    let mut op_ids = op_ids.into_iter();
+    let exprs = processed
+        .iter()
+        .map(|p| p.failure().unwrap_or_else(|| graph::DebuggerExpr::Op(op_ids.next().expect("one id per operator"))))
+        .collect();
+    graph.set_debugger_exprs(exprs);
+    Ok(Ok(graph))
 }

@@ -79,6 +79,7 @@ tlc/temporal/counterexample/safety_like_at_deadlock
 tlc/temporal/counterexample/safety_like_box_implication
 tlc/temporal/counterexample/safety_like_branching_finds_shortest_prefix
 tlc/temporal/counterexample/safety_like_constraint_pruned_state
+tlc/temporal/counterexample/safety_like_continue
 tlc/temporal/counterexample/safety_like_difftrace
 tlc/temporal/counterexample/safety_like_eventual_false_with_box_conj
 tlc/temporal/counterexample/safety_like_implied_action_preempts

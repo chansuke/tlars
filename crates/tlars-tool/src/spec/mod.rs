@@ -84,6 +84,9 @@ pub enum SpecError {
     /// `Assert.fail(ec)`: no parameters, so `printTLCRuntimeException` falls back to
     /// `printError(ec, exception)`, which `-suppressMessages` does not hide.
     Failure { ec: Ec },
+    /// `Assert.fail(ec, cause)`: the same, with `MP.getMessage(ec, cause.getMessage())` as
+    /// the exception's message.
+    FailureWithCause { ec: Ec, cause: String },
     /// User `<Mod>.class` override found; v1 warns and falls back (not an error), kept here
     /// for `-messagesAsErrors`.
     UnsupportedJavaOverride { module: String },
@@ -96,9 +99,6 @@ pub enum SpecError {
 /// checks and TLC_STARTING before it are the caller's.
 pub fn build_tool(input: ToolInput<'_>) -> Result<Tool, SpecError> {
     let ToolInput { graph, config, globals, extras, stdin, out } = input;
-    if extras != CliSpecExtras::default() {
-        todo!("M3: ParameterizedSpecObj extras");
-    }
     let root = graph.module(graph.root());
     let vars = VarTable { decls: root.variable_decls.clone(), names: root.variable_decls.iter().map(|&d| graph.decl(d).name).collect() };
     let mut constants = ConstantPass {
@@ -138,6 +138,7 @@ pub fn build_tool(input: ToolInput<'_>) -> Result<Tool, SpecError> {
         periodic: None,
         alias: None,
         postconditions: Box::new([]),
+        cli_postconditions: Box::new([]),
         possible: Box::new([]),
         postcondition_error: None,
         counter_example: CounterExampleDef::Absent,
@@ -160,9 +161,62 @@ pub fn build_tool(input: ToolInput<'_>) -> Result<Tool, SpecError> {
     // `SpecProcessor.snapshot`, taken before `processConstantDefns` and reached through
     // `Spec.unprocessedDefns`: SYMMETRY resolves against it.
     let unprocessed = defns.clone();
+    cli_constants(&extras, &mut tool, &mut defns)?;
     fold_constant_defns(&mut tool, &mut defns, out)?;
-    process_config(&config, &mut tool, &defns, &unprocessed, out)?;
+    process_config(&config, &extras, &mut tool, &defns, &unprocessed, out)?;
     Ok(tool)
+}
+
+/// `ExternalModuleTable.getModuleNode(name)`.
+fn module_named<'g>(graph: &'g SemanticGraph, name: &str) -> Option<&'g ModuleNode> {
+    let atom = graph.interner().interned(name)?;
+    graph.modules().map(|(_, m)| m).find(|m| m.name == atom)
+}
+
+/// `moduleNode.getOpDef(name)` in a module the command line named, with the
+/// `Assert.check(.., EC.GENERAL, ..)`s of `ParameterizedSpecObj` as the error. `Err` holds
+/// the message.
+fn cli_op_def(graph: &SemanticGraph, module: &str, operator: &str) -> Result<OpDefId, String> {
+    let m = module_named(graph, module).ok_or_else(|| format!("Could not find module: {module}"))?;
+    let name = graph.interner().interned(operator);
+    m.op_defs
+        .iter()
+        .copied()
+        .find(|&d| Some(graph.op_def(d).name) == name)
+        .ok_or_else(|| format!("Could not find operator: {operator} in module: {module}"))
+}
+
+/// `Assert.check(false, EC.GENERAL, message)`, a `TLCRuntimeException` with the message as
+/// its one parameter.
+fn general_failure(message: String) -> SpecError {
+    SpecError::Config { ec: Ec::GENERAL, params: vec![message] }
+}
+
+/// `ParameterizedSpecObj.processConstantDefns` (`ParameterizedSpecObj.java:127-190`): the
+/// constants `-loadTrace` and `-dumpTrace` bind to a file name, as strings, for the
+/// constraints, then the postconditions, then the invariants' modules, then the VIEW.
+fn cli_constants(extras: &CliSpecExtras, tool: &mut Tool, defns: &mut Defns) -> Result<(), SpecError> {
+    let graph = tool.graph.clone();
+    let mut modules: Vec<(&str, Option<&(String, String)>)> = Vec::new();
+    modules.extend(extras.constraints.iter().map(|c| (c.module.as_str(), Some(&c.constant))));
+    modules.extend(extras.postconditions.iter().map(|p| (p.module.as_str(), p.constant.as_ref())));
+    modules.extend(extras.invariants.iter().flat_map(|i| i.modules.iter().map(|m| (m.as_str(), None))));
+    // `View` binds no constant (`TLC.java:752, 759`).
+    if let Some((module, _)) = &extras.view {
+        modules.push((module.as_str(), None));
+    }
+    for (module, constant) in modules {
+        let m = module_named(&graph, module).ok_or_else(|| general_failure(format!("Could not find module: {module}")))?;
+        let Some((name, value)) = constant else { continue };
+        for &d in m.constant_decls.iter() {
+            if *graph.interner().text(graph.decl(d).name) == **name {
+                let value = Value::Str(graph.interner().intern(value));
+                tool.bindings.decls[d.index()] = Some(DeclBinding::Value(value.clone()));
+                defns.insert(graph.decl(d).name, Some(OpBinding::Value(value)));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// `ModelValue.mvs` after `ModelValue.setValues()` (`Spec.java:101`): one instance per cfg
@@ -621,7 +675,20 @@ fn numeral_value(image: &str) -> Option<i32> {
 /// (Throwable swallow)`), so the error resurfaces where the definition is used.
 fn fold_constant_defns(tool: &mut Tool, defns: &mut Defns, out: &dyn Report) -> Result<(), SpecError> {
     let graph = tool.graph.clone();
-    for (_, m) in graph.modules() {
+    // The modules `-inv` generated are not in TLC's module table, so nothing folds them.
+    let generated: Vec<_> = graph
+        .debugger_exprs()
+        .iter()
+        .filter_map(|e| match e {
+            tlars_sany::graph::DebuggerExpr::Op(d) => Some(graph.op_def(*d).module),
+            _ => None,
+        })
+        .filter(|&m| m != graph.root())
+        .collect();
+    for (id, m) in graph.modules() {
+        if generated.contains(&id) {
+            continue;
+        }
         if !m.is_instantiated || m.parameter_free {
             fold_module(tool, defns, &graph, m, out)?;
         }
@@ -781,7 +848,14 @@ struct Pred {
 
 /// `processConfig` (`SpecProcessor.java:782-955`): INIT/NEXT/SPECIFICATION and the named
 /// checks. An empty cfg binds nothing, but a spec with variables still needs an INIT.
-fn process_config(config: &ModelConfig, tool: &mut Tool, defns: &Defns, unprocessed: &Defns, out: &dyn Report) -> Result<(), SpecError> {
+fn process_config(
+    config: &ModelConfig,
+    extras: &CliSpecExtras,
+    tool: &mut Tool,
+    defns: &Defns,
+    unprocessed: &Defns,
+    out: &dyn Report,
+) -> Result<(), SpecError> {
     let graph = tool.graph.clone();
     let mut pass = ConfigPass {
         init_preds: Vec::new(),
@@ -852,21 +926,58 @@ fn process_config(config: &ModelConfig, tool: &mut Tool, defns: &Defns, unproces
                 .map_err(warning_as_error)?;
         }
     }
-    let model_constraints = named_checks(&config.constraints, tool, defns, out, "constraint")?;
+    // `specObj.getInvariants(this)` (`SpecProcessor.java:919-940`): the `-inv` expressions,
+    // after the cfg's invariants, each under its operator's name.
+    let mut cli_invariants = Vec::new();
+    for e in graph.debugger_exprs() {
+        match e {
+            tlars_sany::graph::DebuggerExpr::Op(d) => {
+                let def = graph.op_def(*d);
+                let name = graph.interner().text(def.name).to_string();
+                cli_invariants.push(NamedCheck {
+                    name: def.name,
+                    shown: name.into(),
+                    expr: def.body.expect("a user definition has a body"),
+                    ctx: Ctx::EMPTY,
+                    op_def: Some(*d),
+                });
+            }
+            tlars_sany::graph::DebuggerExpr::Failed(cause) => {
+                return Err(SpecError::FailureWithCause { ec: Ec::TLC_PARSING_FAILED2, cause: cause.clone() });
+            }
+            tlars_sany::graph::DebuggerExpr::Unimplemented(what) => return Err(unimplemented(what)),
+        }
+    }
+    // `processModelConstraints`: the command line's constraints go into `defns` under their
+    // names and after the cfg's in the list (`SpecProcessor.java:1898-1903`).
+    let mut constraint_names = config.constraints.clone();
+    let mut with_cli = defns.clone();
+    for c in &extras.constraints {
+        let d = cli_op_def(&graph, &c.module, &c.operator).map_err(general_failure)?;
+        with_cli.insert(graph.op_def(d).name, Some(OpBinding::Replaced(d)));
+        constraint_names.push(graph.interner().text(graph.op_def(d).name).to_string());
+    }
+    let defns = &with_cli;
+    let model_constraints = named_checks(&constraint_names, tool, defns, out, "constraint")?;
     let action_constraints = named_checks(&config.action_constraints, tool, defns, out, "action constraint")?;
     tool.rl_reward = config_rl_reward(config, tool, unprocessed)?;
     tool.periodic = config_periodic(config, tool, unprocessed)?;
     tool.possible = config_possible(config, tool, defns)?;
     let alias = config_alias(config, tool, defns, out);
-    let view = config_view(config, tool, defns)?;
+    let view = match config_view(config, tool, defns)? {
+        None => cli_view(extras, tool)?,
+        view => view,
+    };
     let symmetry = config_symmetry(config, tool, unprocessed, out)?;
     let (postconditions, postcondition_error) = config_postconditions(config, tool, defns, out);
+    let (cli_postconditions, cli_postcondition_error) = cli_postconditions(extras, tool, out);
+    let postcondition_error = cli_postcondition_error.or(postcondition_error);
     let counter_example = config_counter_example(tool, defns);
 
     // `deadlock = deadlock && tool.getModelConfig().getCheckDeadlock()` (`TLC.java:1408`).
     tool.globals.check_deadlock = tool.globals.check_deadlock && config.check_deadlock.unwrap_or(true);
     let ConfigPass { init_preds, next_pred, invariants, implied_inits, implied_actions, implied_temporals, temporals, .. } = pass;
-    tool.invariants = invariants.into_iter().map(PassCheck::into_named).collect();
+    tool.invariants = invariants.into_iter().map(PassCheck::into_named).chain(cli_invariants).collect();
     tool.implied_inits = implied_inits.into_iter().map(PassCheck::into_named).collect();
     tool.implied_actions = implied_actions.into_iter().map(PassCheck::into_named).collect();
     tool.model_constraints = model_constraints.into();
@@ -876,6 +987,7 @@ fn process_config(config: &ModelConfig, tool: &mut Tool, defns: &Defns, unproces
     tool.symmetry_keeps_shapes = crate::symmetry::moves_only_untyped(&symmetry, &tool.model_values);
     tool.symmetry = symmetry;
     tool.postconditions = postconditions;
+    tool.cli_postconditions = cli_postconditions;
     tool.postcondition_error = postcondition_error;
     tool.counter_example = counter_example;
     tool.temporal = crate::tool::Temporal {
@@ -1706,6 +1818,49 @@ fn config_postconditions(config: &ModelConfig, tool: &Tool, defns: &Defns, out: 
         }
     }
     (checks.into(), None)
+}
+
+/// `ParameterizedSpecObj.getPostConditionSpecs` (`:192-209`), which TLC calls when it checks
+/// the postconditions, so a lookup that fails is an exception of that check. Each one is the
+/// operator's body under its own name.
+fn cli_postconditions(extras: &CliSpecExtras, tool: &Tool, out: &dyn Report) -> (Box<[NamedCheck]>, Option<EvalError>) {
+    let graph = tool.graph.clone();
+    let mut checks = Vec::new();
+    for pc in &extras.postconditions {
+        match cli_op_def(&graph, &pc.module, &pc.operator) {
+            Ok(d) => checks.push(NamedCheck {
+                name: graph.op_def(d).name,
+                shown: pc.operator.as_str().into(),
+                expr: graph.op_def(d).body.expect("a user definition has a body"),
+                ctx: Ctx::EMPTY,
+                op_def: Some(d),
+            }),
+            Err(message) => {
+                let text = out.text(Ec::GENERAL, &[&message]);
+                return (Box::new([]), Some(EvalError::runtime_with_params(Ec::GENERAL, text, vec![message])));
+            }
+        }
+    }
+    (checks.into(), None)
+}
+
+/// `getViewSpec()` with no VIEW in the cfg: the one `-loadTrace` gave (`Spec.java:244-256`).
+fn cli_view(extras: &CliSpecExtras, tool: &Tool) -> Result<Option<NamedCheck>, SpecError> {
+    let Some((module, operator)) = &extras.view else { return Ok(None) };
+    let graph = tool.graph.clone();
+    let d = cli_op_def(&graph, module, operator).map_err(general_failure)?;
+    let def = graph.op_def(d);
+    if !def.params.is_empty() {
+        let name = graph.interner().text(def.name).to_string();
+        return Err(SpecError::Config { ec: Ec::TLC_CONFIG_ID_REQUIRES_NO_ARG, params: vec!["view function".to_string(), name] });
+    }
+    Ok(Some(NamedCheck {
+        name: def.name,
+        shown: operator.as_str().into(),
+        expr: def.body.expect("a user definition has a body"),
+        ctx: Ctx::EMPTY,
+        op_def: Some(d),
+    }))
 }
 
 /// `Spec.getCounterExampleDef()` (`Spec.java:337-356`). `processModuleOverrides` leaves an

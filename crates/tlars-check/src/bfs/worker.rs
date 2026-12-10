@@ -30,6 +30,9 @@ struct SinkState {
     /// Grows whenever a successor set outgrew its initial capacity (`Worker.java:235`);
     /// per worker, so liveness slot order depends on which worker expanded a state.
     live_multiplier: u32,
+    /// `addElement` already handed its exception to `doNextFailed`, so `Worker.run` must not
+    /// report the generation's failure a second time.
+    failure_reported: bool,
 }
 
 impl<'a> Worker<'a> {
@@ -39,7 +42,7 @@ impl<'a> Worker<'a> {
             id,
             mc,
             locals,
-            sink: SinkState { generated: 0, unseen: 0, live_successors: None, live_multiplier: 1 },
+            sink: SinkState { generated: 0, unseen: 0, live_successors: None, live_multiplier: 1, failure_reported: false },
             stats: Some(id as usize),
         }
     }
@@ -69,7 +72,9 @@ impl<'a> Worker<'a> {
             let mut sink =
                 WorkerSink { mc, worker: self.id, stats: self.stats, cur: &cur, st: &mut self.sink, seen: SharedPut(&*mc.fpset) };
             outcome = ev.next_states(&cur.state, cur.fp, &mut sink);
-            if let Err(Halt::Eval(e)) = &outcome {
+            if let Err(Halt::Eval(e)) = &outcome
+                && !std::mem::take(&mut self.sink.failure_reported)
+            {
                 mc.next_failed(&cur, None, e.clone());
             }
             // Deadlock = zero addElement calls, even if every successor was out of model.
@@ -93,10 +98,20 @@ impl<'a> Worker<'a> {
                     Err(e) => self.live_failed(&cur, &succs, e),
                     // `printErrorTrace` ends with `mainChecker.stop()`, `setErrState(..,
                     // TLC_INVARIANT_VIOLATED_BEHAVIOR)` and an `InvariantViolatedException`,
-                    // which `doNextFailed` reports as nothing because the error is set.
+                    // which `doNextFailed` reports as nothing because the error is set, except
+                    // under `-continue`, where it records and prints it like any exception.
                     Ok(crate::liveness::Added::Violated) => {
                         mc.queue.finish_all();
                         mc.set_err_with(super::ErrState::Liveness, tlars_msg::Ec::TLC_INVARIANT_VIOLATED_BEHAVIOR, false);
+                        let kind = tlars_tool::EvalErrorKind::Jvm { class: "tlc2.tool.INextStateFunctor$InvariantViolatedException" };
+                        let data = tlars_tool::EvalErrorData {
+                            ec: tlars_msg::Ec::GENERAL,
+                            message: "Invariant violated".into(),
+                            loc: None,
+                            kind,
+                            params: Vec::new(),
+                        };
+                        mc.next_failed(&cur, None, tlars_tool::EvalError::from(data));
                     }
                     Ok(crate::liveness::Added::Done) => {
                         if succs.capacity() > 16 * self.sink.live_multiplier as usize {
@@ -203,6 +218,7 @@ impl<O: SeenOracle> NextSink for WorkerSink<'_, O> {
                 // without one and the counterexample ends at the predecessor.
                 let carried = (!is_java_error(&e)).then_some(&succ);
                 self.mc.next_failed(self.cur, carried, e.clone());
+                self.st.failure_reported = true;
                 Err(Halt::Eval(e))
             }
             other => other,

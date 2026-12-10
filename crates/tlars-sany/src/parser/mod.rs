@@ -10,6 +10,7 @@
 //! `files` how modules are found and read.
 
 mod cfg_parse;
+mod debugger_expr;
 mod driver;
 mod files;
 mod freeze;

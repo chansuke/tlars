@@ -98,6 +98,9 @@ pub struct LoadRequest<'a> {
     /// `ParameterizedSpecObj`: modules that `-inv`, `-postCondition`, ... force into the
     /// root's EXTENDS.
     pub extra_root_extends: &'a [&'a str],
+    /// `ParameterizedSpecObj`'s runtime invariants: the `-inv` expressions, each parsed into
+    /// a generated module once the spec has loaded ([`graph::SemanticGraph::debugger_exprs`]).
+    pub debugger_exprs: &'a [&'a str],
     /// `MP.getSanySuppressedCodes()` / `MP.getSanyMessagesAsErrorCodes()`.
     pub suppressed_codes: &'a [SanyErrorCode],
     pub messages_as_errors: &'a [SanyErrorCode],
@@ -124,7 +127,6 @@ pub enum SanyFailed {
 /// then the semantic graph. Runs on its own thread with a large stack: the translated SANY
 /// recurses per nesting level, and its statics start fresh as in a new JVM.
 pub fn load(req: LoadRequest<'_>, out: &mut dyn SanyOut) -> Result<graph::SemanticGraph, SanyFailed> {
-    assert!(req.extra_root_extends.is_empty(), "ParameterizedSpecObj (extra root EXTENDS) is not implemented yet");
     let job = parser::LoadJob {
         root_file: req.root_file.to_string(),
         user_dir: req.user_dir.map(Path::to_path_buf),
@@ -134,6 +136,8 @@ pub fn load(req: LoadRequest<'_>, out: &mut dyn SanyOut) -> Result<graph::Semant
         suppressed_codes: req.suppressed_codes.to_vec(),
         messages_as_errors: req.messages_as_errors.to_vec(),
         host: req.host,
+        extra_root_extends: req.extra_root_extends.iter().map(|m| m.to_string()).collect(),
+        debugger_exprs: req.debugger_exprs.iter().map(|e| e.to_string()).collect(),
     };
     let (tx, rx) = std::sync::mpsc::channel();
     let worker = std::thread::Builder::new()

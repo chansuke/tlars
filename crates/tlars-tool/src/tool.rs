@@ -150,6 +150,8 @@ pub struct Tool {
     /// checks are pure. TLC runs them when the search ends, so a bad name is reported after
     /// the search, not at startup: [`Tool::postcondition_error`] holds that message.
     pub(crate) postconditions: Box<[NamedCheck]>,
+    /// `-postCondition` and `-dumpTrace`, which `getPostConditionSpecs()` puts first.
+    pub(crate) cli_postconditions: Box<[NamedCheck]>,
     /// The cfg's `_POSSIBLE` predicates, in cfg order. They are checked ahead of
     /// `postconditions`, as `getPostConditionSpecs()` orders them.
     pub(crate) possible: Box<[PossibleCheck]>,
@@ -338,7 +340,7 @@ impl Tool {
     /// `_POSSIBLE` property. Without one, `checkPostConditionWithCounterExample` returns
     /// before it reads the counterexample.
     pub fn has_postconditions(&self) -> bool {
-        !self.postconditions.is_empty() || !self.possible.is_empty()
+        !self.postconditions.is_empty() || !self.cli_postconditions.is_empty() || !self.possible.is_empty()
     }
     /// `getInitStateSpec().size()`.
     pub fn init_predicate_count(&self) -> usize {

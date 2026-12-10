@@ -31,9 +31,10 @@ pub(crate) fn process(session: &Session<'_>) -> Exit {
     if session.options.recover.is_some() {
         todo!("M3: -recover (UniqueString.internTbl.recover before FP64.Init, TLC.java:1349-1354)");
     }
-    if session.options.extras != tlars_tool::CliSpecExtras::default() {
-        // `checkDumpTraceModules` runs here, before the banner (`TLC.java:1356`).
-        todo!("M3: -dumpTrace, -postCondition, -inv and -loadTrace");
+    // `checkDumpTraceModules` (`TLC.java:1478-1492`), before the banner: these formats need
+    // a CommunityModules module that TLC looks up through its resolver.
+    if let Some(pc) = session.options.extras.postconditions.iter().find(|pc| NEEDS_COMMUNITY_MODULES.contains(&pc.module.as_str())) {
+        todo!("M5: -dumpTrace through {}, which needs the CommunityModules on TLC's resolver", pc.module);
     }
     let result = match &session.options.mode {
         Mode::ModelCheck if session.options.dfid.is_some() => {
@@ -133,6 +134,9 @@ fn load_tool(session: &Session<'_>) -> Result<tlars_tool::Tool, Exit> {
     // output is held back, and dropped unless SANY throws.
     let delayed = session.options.suppressed.contains(&Ec::TLC_SANY_START);
     let mut sany_out = SanyLines { out, stderr: &session.stderr, held: delayed.then(Vec::new) };
+    let extra_root_extends = extra_root_extends(&session.options.extras);
+    let extra_root_extends: Vec<&str> = extra_root_extends.iter().map(String::as_str).collect();
+    let debugger_exprs: Vec<&str> = session.options.extras.invariants.iter().map(|i| i.expr.as_str()).collect();
     let loaded = tlars_sany::load(
         LoadRequest {
             root_file: &main_file,
@@ -140,7 +144,8 @@ fn load_tool(session: &Session<'_>) -> Result<tlars_tool::Tool, Exit> {
             working_dir: &working_dir(session),
             library_paths: &library_paths,
             interner: session.interner.clone(),
-            extra_root_extends: &[],
+            extra_root_extends: &extra_root_extends,
+            debugger_exprs: &debugger_exprs,
             suppressed_codes: &session.options.sany_suppressed,
             messages_as_errors: &session.options.sany_messages_as_errors,
             host: tlars_sany::Host { clock: session.env.clock, temp_dir: session.env.temp_dir.clone(), pid: session.env.pid },
@@ -171,6 +176,10 @@ fn load_tool(session: &Session<'_>) -> Result<tlars_tool::Tool, Exit> {
             return Err(Exit::Returned(out.runtime_exception(ec, &params)));
         }
         Err(SpecError::Failure { ec }) => return Err(Exit::Returned(print_failure(out, ec))),
+        Err(SpecError::FailureWithCause { ec, cause }) => {
+            let message = out.text(ec, &[&cause]);
+            return Err(Exit::Returned(out.error(ec, &[&message])));
+        }
         Err(SpecError::Unexpected { class, message }) => {
             let body = tlars_msg::unexpected_exception(class, &message);
             return Err(Exit::Returned(out.error(Ec::GENERAL, &[&body])));
@@ -178,6 +187,20 @@ fn load_tool(session: &Session<'_>) -> Result<tlars_tool::Tool, Exit> {
         Err(SpecError::UnsupportedJavaOverride { .. }) => todo!("M5: user Java overrides"),
     };
     Ok(tool)
+}
+
+/// The `-dumpTrace` modules whose `DumpTraceFormat` names a CommunityModules module.
+const NEEDS_COMMUNITY_MODULES: &[&str] =
+    &["_TLAPlusCounterExample", "_TLCTracePlain", "_TLCTESpec", "_TLCActionTrace", "_DotTrace", "_CBORTrace"];
+
+/// The modules `ParameterizedSpecObj.findOrCreateParsedUnit` adds to the root module's
+/// EXTENDS, in its order: postconditions, invariants, constraints, then the VIEW.
+fn extra_root_extends(extras: &tlars_tool::CliSpecExtras) -> Vec<String> {
+    let mut modules: Vec<String> = extras.postconditions.iter().map(|p| p.module.clone()).collect();
+    modules.extend(extras.invariants.iter().flat_map(|i| i.modules.iter().cloned()));
+    modules.extend(extras.constraints.iter().map(|c| c.module.clone()));
+    modules.extend(extras.view.iter().map(|(module, _)| module.clone()));
+    modules
 }
 
 /// `printTLCRuntimeException` for `Assert.fail(ec)`: with no parameters it falls back to

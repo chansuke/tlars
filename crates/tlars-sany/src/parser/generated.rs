@@ -41786,32 +41786,6 @@ impl J<SpecObj> {
         #[allow(unreachable_code)]
         unreachable!("javac: missing return")
     }
-    pub(crate) fn findOrCreateParsedUnit(&self, mut name: JStr, mut errors: J<Errors>, mut firstCall: bool, mut out: J<SanyOutput>) -> JResult<J<ParseUnit>> {
-        let mut parseUnit: J<ParseUnit> = JNull::null();
-        { let __v: J<ParseUnit> = (self.jread(|o| o.parseUnitContext.clone())).get(name.clone()); parseUnit = __v; };
-        if (parseUnit.clone()).is_null() {
-            let mut nis: J<NamedInputStream> = JNull::null();
-            if !(self.jread(|o| o.rootParseUnit.clone())).is_null() {
-                { let __v: J<NamedInputStream> = FileUtil::createNamedInputStream_3(name.clone(), (self.clone()).jread(|o| o.resolver.clone()), (self.jread(|o| o.rootParseUnit.clone())).getNis()?); nis = __v; };
-            } else {
-                { let __v: J<NamedInputStream> = FileUtil::createNamedInputStream_2(name.clone(), (self.clone()).jread(|o| o.resolver.clone())); nis = __v; };
-            }
-            if !(nis.clone()).is_null() {
-                { let __v: J<ParseUnit> = ParseUnit::new_2(self.clone(), nis.clone())?; parseUnit = __v; };
-                let _ = (self.jread(|o| o.parseUnitContext.clone())).put((parseUnit.clone()).getName()?, parseUnit.clone());
-            } else {
-                if (self.jread(|o| o.nextExtenderOrInstancerModule.clone())).is_null() {
-                    return Err(JThrow::AbortException((errors.clone()).addMessage(ErrorCode::of("MODULE_FILE_CANNOT_BE_FOUND"), Location::nullLoc(), JStr::of("Cannot find source file for module %s"), J::new(vec![Object::of(name.clone())]))?));
-                } else {
-                    return Err(JThrow::AbortException((errors.clone()).addMessage(ErrorCode::of("MODULE_FILE_CANNOT_BE_FOUND"), Location::moduleLocation((self.jread(|o| o.nextExtenderOrInstancerModule.clone())).getName()?), JStr::of("Cannot find source file for module %s imported in module %s."), J::new(vec![Object::of(name.clone()), Object::of((self.jread(|o| o.nextExtenderOrInstancerModule.clone())).getName()?)]))?));
-                }
-            }
-        }
-        let _ = (parseUnit.clone()).parseFile(errors.clone(), firstCall, name.clone(), self.jread(|o| o.rootParseUnit.clone()), out.clone())?;
-        return Ok(parseUnit.clone());
-        #[allow(unreachable_code)]
-        unreachable!("javac: missing return")
-    }
     pub(crate) fn calculateDependencies(&self, mut currentParseUnit: J<ParseUnit>) -> JResult<()> {
         let mut extendees: J<Vector<J<ParseUnit>>> = (currentParseUnit.clone()).getExtendees()?;
         let mut instancees: J<Vector<J<ParseUnit>>> = (currentParseUnit.clone()).getInstancees()?;
