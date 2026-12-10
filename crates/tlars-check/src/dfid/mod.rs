@@ -37,9 +37,6 @@ pub(crate) fn model_check(tool: &Tool, session: &Session<'_>) -> Ec {
     if session.options.coverage_minutes.is_some() {
         todo!("M5: -coverage under -dfid");
     }
-    if session.options.dump.is_some() {
-        todo!("M5: -dump under -dfid");
-    }
     let mut main_locals = WorkerLocals::with_plain_random(0, session.seed);
     // `AbstractChecker`'s constructor: the warning and the `LiveCheck` for a temporal
     // property come before the assertions below throw.
@@ -89,9 +86,20 @@ pub(crate) fn model_check(tool: &Tool, session: &Session<'_>) -> Ec {
         init_err_state: None,
         status: Mutex::new(Status { done: false, err: None, error_code: Ec::NO_ERROR, keep_call_stack: false }),
         wake: Condvar::new(),
+        writer: session.state_writer.as_ref(),
+        expanding_level: std::sync::atomic::AtomicU32::new(1),
+        summarized: Mutex::new(false),
     };
     // `AbstractChecker.modelCheck`: the recorded error code stands in for a clean result.
     let result = mc.model_check_impl(&mut main_locals);
+    // `cleanup(success)`, which follows every `printSummary`: the dump is closed, then the
+    // metadir goes. An early return of `modelCheckImpl` skips both.
+    if *mc.summarized.lock() {
+        if let Some(writer) = mc.writer {
+            writer.close();
+        }
+        session.delete_meta_dir(result == Ec::NO_ERROR);
+    }
     if result != Ec::NO_ERROR { result } else { mc.status.lock().error_code }
 }
 
@@ -165,6 +173,13 @@ struct DfidChecker<'a> {
     status: Mutex<Status>,
     /// Woken when `done` is set (`notify`/`notifyAll` on the checker).
     wake: Condvar,
+    /// `allStateWriter` (`-dump`).
+    writer: Option<&'a crate::state_writer::StateWriter>,
+    /// `getLevel()` of the state `doNext` last expanded, which the replay on the main
+    /// thread expands again.
+    expanding_level: std::sync::atomic::AtomicU32,
+    /// `printSummary` ran, which TLC always follows with `cleanup`.
+    summarized: Mutex<bool>,
 }
 
 /// What escaped `doInit` or `doNext`.
@@ -309,6 +324,11 @@ impl<'a> DfidChecker<'a> {
             status = self.fpset.lock().set_status(fp, fpintset::NEW);
             if status == fpintset::NEW {
                 self.init_states.push((state.clone(), fp));
+                // `allStateWriter.writeState(curState)`.
+                if let Some(writer) = self.writer {
+                    let node = crate::state_writer::Node { state, fp: tlars_tool::Fp::from_raw(fp as u64), level: 1 };
+                    writer.write_state(ev, node)?;
+                }
             }
         }
         if status != fpintset::NEW {
@@ -337,6 +357,7 @@ impl<'a> DfidChecker<'a> {
     fn run_tlc(&self, depth: i32) -> (Ec, Outcome) {
         let outcome = Mutex::new(Outcome { terminated: false, more_level: false });
         let builder = std::thread::Builder::new().name("TLCWorkerThread-000".to_string()).stack_size(self.worker_stack_bytes);
+        self.tool.start_dfid_worker();
         let worker = || {
             let mut worker = Worker::new(self, depth);
             worker.run();
@@ -518,7 +539,18 @@ impl<'a> DfidChecker<'a> {
                     status = fpset.set_status(fp, fpintset::NEW);
                     all_succ_done = all_succ_done && fpintset::is_done(status);
                     all_succ_non_leaf = all_succ_non_leaf && !fpset.is_leaf(status);
-                    if !fpset.is_completed(status) {
+                    let completed = fpset.is_completed(status);
+                    drop(fpset);
+                    // `writeState(curState, succState, NEW ? IsUnseen : IsSeen)`, with no action.
+                    if let Some(writer) = self.writer {
+                        use crate::state_writer::{Flags, Node};
+                        let level = self.expanding_level.load(Relaxed);
+                        let from = Node { state: cur, fp: tlars_tool::Fp::from_raw(cfp as u64), level };
+                        let to = Node { state: &state, fp: tlars_tool::Fp::from_raw(fp as u64), level: level + 1 };
+                        let flags = if status == fpintset::NEW { Flags::Unseen } else { Flags::Seen };
+                        writer.write_successor(ev, from, to, flags, None, None)?;
+                    }
+                    if !completed {
                         succs.push((state.clone(), fp));
                     }
                 }
@@ -655,6 +687,7 @@ impl<'a> DfidChecker<'a> {
         let prev = prev.filter(|_| self.tool.globals().difftrace);
         let shown = ev.print_state(state, prev)?;
         let fp = ev.fingerprint(state)?.raw() as i64;
+        ev.record_trace_state(&tlars_tool::PartialState::from_state(state), number as i32)?;
         self.out.state(Ec::TLC_STATE_PRINT2, &[&number.to_string(), "", &shown, &fp.to_string()]);
         Ok(())
     }
@@ -680,6 +713,7 @@ impl<'a> DfidChecker<'a> {
 
     /// `printSummary` (`:744-761`).
     fn print_summary(&self) {
+        *self.summarized.lock() = true;
         let generated = self.generated.load(Relaxed).to_string();
         let distinct = self.fpset.lock().size().to_string();
         if self.tool.globals().tool_mode {
@@ -845,6 +879,8 @@ impl<'c, 'a> Worker<'c, 'a> {
 
     /// `tlc.doNext(curState, cfp, isLeaf, succStateStack[level], succFPStack[level])`.
     fn do_next(&mut self, cur: &State, cfp: i64, is_leaf: bool, level: usize) -> Result<bool, Thrown> {
+        // The state at stack index `level` is at TLC level `level + 1`.
+        self.mc.expanding_level.store(level as u32 + 1, Relaxed);
         let mut succs = std::mem::take(&mut self.succs[level]);
         let mut stop = None;
         let result = {
