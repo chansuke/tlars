@@ -216,9 +216,9 @@ impl Freezer {
         Ok(id)
     }
 
-    /// The LET's own definitions in its `Context`'s Hashtable enumeration order, which is
-    /// the order `LetInNode.walkGraph` visits them in. `None` when the context holds anything
-    /// else, such as the definitions an `INSTANCE` in the LET brings in.
+    /// The definitions in the LET's `Context`, in its Hashtable enumeration order, which is
+    /// the order `LetInNode.walkGraph` visits them in. `None` when the context holds a symbol
+    /// other than a definition.
     fn let_context(
         &mut self,
         e: &J<SemanticNodeObj>,
@@ -232,6 +232,14 @@ impl Freezer {
             let info = pairs.nextElement().jread(|o| o.info.clone());
             match lets.iter().position(|d| d.same(&info)) {
                 Some(i) => out.push(defs[i]),
+                // A LET that instantiates a module holds the instance's definitions too, and
+                // the instance's own `I`, which has no parameters and no body, so
+                // `OpDefNode.walkGraph` visits nothing under it.
+                None if class(&info) == "OpDefNode" => {
+                    if info.getKind()? != super::generated::ASTConstants::ModuleInstanceKind {
+                        out.push(self.op_def(&info)?);
+                    }
+                }
                 None => return Ok(None),
             }
         }

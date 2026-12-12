@@ -535,6 +535,8 @@ fn uncaught(e: crate::error::EvalError) -> SpecError {
         EvalErrorKind::Runtime if e.ec == Ec::GENERAL => SpecError::Unexpected { class: "java.lang.RuntimeException", message: e.message },
         EvalErrorKind::Eval => SpecError::Unexpected { class: "tlc2.tool.EvalException", message: e.message },
         EvalErrorKind::Jvm { class } => SpecError::Unexpected { class, message: e.message },
+        // The message already names the construct.
+        EvalErrorKind::Unimplemented => SpecError::Config { ec: Ec::GENERAL, params: vec![e.message] },
         _ => unimplemented(&format!("a cfg constant whose value fails to normalise with: {}", e.message)),
     }
 }
@@ -1076,6 +1078,23 @@ impl PassCheck {
 }
 
 impl ConfigPass {
+    /// The context a predicate found under `self.wraps` is evaluated in: the wrappers'
+    /// substitutions, outermost first, each bound over the context so far, as
+    /// `getNextStates` binds them on its way through the `Specs.addSubsts` wrappers. TLC's
+    /// walk itself resolves names and levels without them.
+    fn bound(&self, c: &Ctx, tool: &Tool, out: &dyn Report) -> Ctx {
+        let mut locals = WorkerLocals::new(0, tool.globals.seed);
+        let mut ev = tool.ev(&mut locals, out);
+        let mut c1 = c.clone();
+        for &w in &self.wraps {
+            let (ExprNode::SubstIn { substs, .. } | ExprNode::APSubstIn { substs, .. }) = tool.graph.expr(w) else {
+                unreachable!("the walk pushes substitution nodes only")
+            };
+            c1 = ev.subst_context(substs, &c1, crate::cost::CmId::DO_NOT_RECORD, None);
+        }
+        c1
+    }
+
     /// `processConfigInvariants` (`SpecProcessor.java:1004-1045`).
     fn invariants(&mut self, config: &ModelConfig, tool: &Tool, defns: &Defns, out: &dyn Report) -> Result<(), SpecError> {
         let graph = tool.graph.clone();
@@ -1185,11 +1204,11 @@ impl ConfigPass {
         let graph = tool.graph.clone();
         let mut locals = WorkerLocals::new(0, tool.globals.seed);
         match graph.expr(pred) {
-            ExprNode::SubstIn { substs, body, .. } | ExprNode::APSubstIn { substs, body, .. } => {
+            ExprNode::SubstIn { body, .. } | ExprNode::APSubstIn { body, .. } => {
                 let body = *body;
-                let c1 = tool.ev(&mut locals, out).subst_context(substs, c, crate::cost::CmId::DO_NOT_RECORD, None);
+                // `subs.cons(pred1)`, with the context left as it is (see `config_spec`).
                 self.wraps.push(pred);
-                let r = self.config_props(name, config_name, body, &c1, true, tool, out);
+                let r = self.config_props(name, config_name, body, c, true, tool, out);
                 self.wraps.pop();
                 return r;
             }
@@ -1280,7 +1299,7 @@ impl ConfigPass {
         let check = |shown: String| PassCheck {
             name: config_name,
             shown,
-            pred: Pred { expr: pred, ctx: c.clone(), op_def: None, wraps: self.wraps.clone().into() },
+            pred: Pred { expr: pred, ctx: self.bound(c, tool, out), op_def: None, wraps: self.wraps.clone().into() },
         };
         match level {
             0 | 1 => self.implied_inits.push(check(name)),
@@ -1326,7 +1345,7 @@ impl ConfigPass {
         let check = |shown: String, expr: ExprId| PassCheck {
             name: config_name,
             shown,
-            pred: Pred { expr, ctx: c.clone(), op_def: None, wraps: self.wraps.clone().into() },
+            pred: Pred { expr, ctx: self.bound(c, tool, out), op_def: None, wraps: self.wraps.clone().into() },
         };
         if let Some((op, _)) = applied
             && ev.opcode(op) == Some(Builtin::SquareAct)
@@ -1386,16 +1405,12 @@ impl ConfigPass {
     fn config_spec(&mut self, pred: ExprId, c: &Ctx, substituted: bool, tool: &Tool, out: &dyn Report) -> Result<(), SpecError> {
         let graph = tool.graph.clone();
         match graph.expr(pred) {
-            ExprNode::SubstIn { substs, body, .. } | ExprNode::APSubstIn { substs, body, .. } => {
+            ExprNode::SubstIn { body, .. } | ExprNode::APSubstIn { body, .. } => {
                 let body = *body;
-                let mut locals = WorkerLocals::new(0, tool.globals.seed);
-                let c1 = {
-                    let mut ev = tool.ev(&mut locals, out);
-                    ev.subst_context(substs, c, crate::cost::CmId::DO_NOT_RECORD, None)
-                };
-                // `subs.cons(pred1)`: from here on the formula is under a substitution.
+                // `subs.cons(pred1)`: from here on the formula is under a substitution. The
+                // context stays as it is, so names and levels below resolve without it.
                 self.wraps.push(pred);
-                let r = self.config_spec(body, &c1, true, tool, out);
+                let r = self.config_spec(body, c, true, tool, out);
                 self.wraps.pop();
                 return r;
             }
@@ -1509,7 +1524,12 @@ impl ConfigPass {
                     ev.level_bound(body, c).map_err(uncaught)?
                 };
                 if level == 1 {
-                    self.init_preds.push(Pred { expr: body, ctx: c.clone(), op_def: Some(d), wraps: self.wraps.clone().into() });
+                    self.init_preds.push(Pred {
+                        expr: body,
+                        ctx: self.bound(c, tool, out),
+                        op_def: Some(d),
+                        wraps: self.wraps.clone().into(),
+                    });
                     return Ok(());
                 }
                 self.config_spec(body, c, substituted, tool, out)
@@ -1559,15 +1579,16 @@ impl ConfigPass {
             if code == Some(Builtin::SquareAct) {
                 let action = inner[0].expect_expr();
                 let subscript = inner[1].expect_expr();
-                check_subscript(tool, subscript, c, out)?;
+                // The collector binds the substitutions of `subs` over the context first.
+                check_subscript(tool, subscript, &self.bound(c, tool, out), out)?;
                 if self.next_pred.is_some() {
                     return Err(SpecError::Failure { ec: Ec::TLC_CANT_HANDLE_TOO_MANY_NEXT_STATE_RELS });
                 }
-                self.next_pred = Some(Pred { expr: action, ctx: c.clone(), op_def: None, wraps: self.wraps.clone().into() });
+                self.next_pred = Some(Pred { expr: action, ctx: self.bound(c, tool, out), op_def: None, wraps: self.wraps.clone().into() });
                 return Ok(());
             }
         }
-        self.temporals.push(Pred { expr: pred, ctx: c.clone(), op_def: None, wraps: self.wraps.clone().into() });
+        self.temporals.push(Pred { expr: pred, ctx: self.bound(c, tool, out), op_def: None, wraps: self.wraps.clone().into() });
         self.temporal_tags.push(false);
         Ok(())
     }
@@ -1581,11 +1602,11 @@ impl ConfigPass {
         };
         match level {
             0 | 1 => {
-                self.init_preds.push(Pred { expr: pred, ctx: c.clone(), op_def: None, wraps: self.wraps.clone().into() });
+                self.init_preds.push(Pred { expr: pred, ctx: self.bound(c, tool, out), op_def: None, wraps: self.wraps.clone().into() });
                 Ok(())
             }
             3 => {
-                self.temporals.push(Pred { expr: pred, ctx: c.clone(), op_def: None, wraps: self.wraps.clone().into() });
+                self.temporals.push(Pred { expr: pred, ctx: self.bound(c, tool, out), op_def: None, wraps: self.wraps.clone().into() });
                 self.temporal_tags.push(self.under_property.iter().any(|&b| b));
                 Ok(())
             }

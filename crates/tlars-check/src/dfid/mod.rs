@@ -34,9 +34,6 @@ const FAST_TOOL_IDENTITY: &str = "tlc2.tool.impl.FastTool@1b6d3586";
 /// already printed the banner.
 pub(crate) fn model_check(tool: &Tool, session: &Session<'_>) -> Ec {
     let out = &session.reporter;
-    if session.options.coverage_minutes.is_some() {
-        todo!("M5: -coverage under -dfid");
-    }
     let mut main_locals = WorkerLocals::with_plain_random(0, session.seed);
     // `AbstractChecker`'s constructor: the warning and the `LiveCheck` for a temporal
     // property come before the assertions below throw.
@@ -80,6 +77,7 @@ pub(crate) fn model_check(tool: &Tool, session: &Session<'_>) -> Ec {
         seed: session.seed,
         worker_stack_bytes: session.env.worker_stack_bytes,
         clock: session.env.clock,
+        start_millis: session.start_millis,
         fpset: Mutex::new(MemFpIntSet::new()),
         generated: AtomicU64::new(0),
         init_states: Vec::new(),
@@ -163,6 +161,8 @@ struct DfidChecker<'a> {
     seed: i64,
     worker_stack_bytes: usize,
     clock: crate::Clock,
+    /// `startTime`, which the coverage report's overhead note compares against.
+    start_millis: i64,
     fpset: Mutex<MemFpIntSet>,
     /// `numOfGenStates`.
     generated: AtomicU64,
@@ -375,12 +375,21 @@ impl<'a> DfidChecker<'a> {
         if self.wait_done(self.clock.deadline(std::time::Duration::from_millis(3000))) {
             return;
         }
+        // `count = coverageInterval / progressInterval`, as in the BFS checker.
+        let interval = self.tool.globals().coverage.unwrap_or(0);
+        let mut count = interval;
         loop {
             if self.status.lock().done {
                 return;
             }
             let (generated, distinct) = (self.generated.load(Relaxed), self.fpset.lock().size());
             self.out.message(Ec::TLC_PROGRESS_STATS_DFID, &[&generated.to_string(), &distinct.to_string()]);
+            if count == 0 {
+                self.report_coverage();
+                count = interval;
+            } else {
+                count -= 1;
+            }
             if self.wait_done(self.clock.deadline(PROGRESS_INTERVAL)) {
                 return;
             }
@@ -508,6 +517,8 @@ impl<'a> DfidChecker<'a> {
                 Err(Halt::Eval(e)) => return Err(e.into()),
                 Err(Halt::Stop) => unreachable!("the successor collector never stops"),
             }
+            // `Tool.getNextStates(action, state)`: `action.cm.incInvocations(nss.size())`.
+            ev.coverage_generated(action.id(), partials.len() as u64);
             self.generated.fetch_add(partials.len() as u64, Relaxed);
             dead_locked = dead_locked && partials.is_empty();
             'succ: for partial in &partials {
@@ -711,9 +722,18 @@ impl<'a> DfidChecker<'a> {
         self.out.message(Ec::TLC_SUCCESS, &[&format!("val = {optimistic}"), &format!("val = {actual}")]);
     }
 
+    /// `reportCoverage(workers)` (`AbstractChecker.java:197-204`).
+    fn report_coverage(&self) {
+        if self.tool.has_coverage() && !self.tool.actions().is_empty() {
+            let overhead = self.clock.now_millis() - self.start_millis > 5 * 60 * 1000;
+            self.tool.report_coverage(self.out, overhead);
+        }
+    }
+
     /// `printSummary` (`:744-761`).
     fn print_summary(&self) {
         *self.summarized.lock() = true;
+        self.report_coverage();
         let generated = self.generated.load(Relaxed).to_string();
         let distinct = self.fpset.lock().size().to_string();
         if self.tool.globals().tool_mode {
