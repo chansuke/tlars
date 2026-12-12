@@ -222,8 +222,6 @@ impl<'s> Simulator<'s> {
             Some("an RL parameter property that Double.valueOf rejects, which fails RLSimulationWorker's class initialisation (M5)")
         } else if workers > 1 {
             Some("simulation with more than one worker (M6)")
-        } else if options.coverage_minutes.is_some() {
-            Some("-coverage while simulating (M5 unit 7)")
         } else {
             None
         };
@@ -609,6 +607,12 @@ impl<'s> Simulator<'s> {
     /// queues with it comes after the main thread stopped reading.
     fn last_progress_round(&self) {
         self.print_progress();
+        // `count = coverageInterval / progressInterval` before the first round, and the
+        // coverage is reported once it is down to 1, so with a run shorter than a progress
+        // interval only `-coverage 0` and `-coverage 1` report here.
+        if self.tool.globals().coverage.is_some_and(|minutes| minutes <= 1) {
+            self.report_coverage();
+        }
         if self.write_action_flow_graph().is_err() {
             self.out.tlc_bug(Ec::TLC_REPORTER_DIED, &[]);
             return;
@@ -626,8 +630,17 @@ impl<'s> Simulator<'s> {
         }
     }
 
+    /// `reportCoverage()` (`Simulator.java:650-654`).
+    fn report_coverage(&self) {
+        if self.tool.has_coverage() {
+            let overhead = self.counters.clock.now_millis() - self.counters.start_millis > 5 * 60 * 1000;
+            self.tool.report_coverage(self.out, overhead);
+        }
+    }
+
     /// `printSummary()` (`Simulator.java:621-643`).
     fn print_summary(&self) {
+        self.report_coverage();
         if self.write_action_flow_graph().is_err() {
             self.out.tlc_bug(Ec::TLC_REPORTER_DIED, &[]);
         }
@@ -1109,6 +1122,8 @@ impl tlars_tool::NextSink for Successors<'_, '_> {
 
     fn add_next(&mut self, ev: &mut Ev<'_>, s0: &State, action: ActionId, s1: &PartialState) -> Flow {
         let sim = self.sim;
+        // `if (coverage) { a.cm.incInvocations(); }`, ahead of everything else.
+        ev.coverage_generated(action, 1);
         let deferred = ev.take_deferred();
         let Some(mut t) = ev.complete(s1) else {
             let unassigned = ev.unassigned(s1);
@@ -1186,6 +1201,7 @@ impl tlars_tool::NextSink for Successors<'_, '_> {
             }
         }
         if ev.is_in_model(&t)? && ev.is_in_actions(s0, &t)? {
+            ev.coverage_distinct(action);
             self.next.push((t, deferred));
         }
         Ok(())
