@@ -72,11 +72,24 @@ impl<'t> Ev<'t> {
     /// The `getNextStates` calls on the `Specs.addSubsts` wrappers, each a frame of the
     /// nested-expression stack; their substitutions are in the action's context already.
     fn next_wrapped(&mut self, action: &Action, wraps: &[ExprId], s0: &State, s1: &mut PartialState, sink: &mut dyn NextSink) -> Flow {
+        self.next_wrapped_in(action, wraps, &action.ctx, s0, s1, sink)
+    }
+
+    fn next_wrapped_in(
+        &mut self,
+        action: &Action,
+        wraps: &[ExprId],
+        c: &Ctx,
+        s0: &State,
+        s1: &mut PartialState,
+        sink: &mut dyn NextSink,
+    ) -> Flow {
         let Some((&w, rest)) = wraps.split_first() else {
-            return self.next_impl(action, action.pred, Acts::Empty, &action.ctx, s0, s1, sink);
+            return self.next_impl(action, action.pred, Acts::Empty, c, s0, s1, sink);
         };
         self.enter_generator(w)?;
-        let r = self.next_wrapped(action, rest, s0, s1, sink);
+        let c1 = self.counted_substs(w, c);
+        let r = self.next_wrapped_in(action, rest, &c1, s0, s1, sink);
         self.leave_generator(r.as_ref().err());
         r
     }

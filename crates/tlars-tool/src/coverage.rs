@@ -524,6 +524,13 @@ impl Creator<'_, '_> {
 
     /// `getCM(act, relation)`.
     fn action(&mut self, pred: ExprId, relation: Relation, label: String) -> EvalResult<CmId> {
+        self.wrapped_action(&[], pred, relation, label)
+    }
+
+    /// The model of an action `Specs.addSubsts` wrapped in `wraps`, outermost first: TLC's
+    /// action is a fresh `SubstInNode` per wrapper over the same substitutions, whose body
+    /// is the next wrapper and finally `pred`.
+    fn wrapped_action(&mut self, wraps: &[ExprId], pred: ExprId, relation: Relation, label: String) -> EvalResult<CmId> {
         self.substs.clear();
         self.node2wrapper.clear();
         self.op_defs.clear();
@@ -533,6 +540,9 @@ impl Creator<'_, '_> {
         let root = self.push_node(BKind::Action { relation, label, substs: Vec::new() });
         self.root = root;
         self.stack.push(root);
+        for &w in wraps {
+            self.walk_substs(w)?;
+        }
         self.walk_expr(pred)?;
         Ok(root)
     }
@@ -592,30 +602,35 @@ impl Creator<'_, '_> {
                 }
                 self.walk_expr(body)
             }
-            ExprNode::SubstIn { substs, body, .. } => {
+            ExprNode::SubstIn { body, .. } | ExprNode::APSubstIn { body, .. } => {
                 let body = *body;
-                let exprs: Vec<ExprOrOpArg> = substs.iter().map(|s| s.expr).collect();
-                for (i, s) in exprs.iter().enumerate() {
-                    if let ExprOrOpArg::Expr(x) = s {
-                        self.substs.insert(*x, (e, i as u32));
-                    }
-                }
-                for s in exprs {
-                    self.walk_arg(s)?;
-                }
-                self.walk_expr(body)
-            }
-            ExprNode::APSubstIn { substs, body, .. } => {
-                let body = *body;
-                let exprs: Vec<ExprOrOpArg> = substs.iter().map(|s| s.expr).collect();
-                for s in exprs {
-                    self.walk_arg(s)?;
-                }
+                self.walk_substs(e)?;
                 self.walk_expr(body)
             }
             ExprNode::Label { body, .. } => self.walk_expr(*body),
             ExprNode::At { .. } | ExprNode::Numeral { .. } | ExprNode::Decimal { .. } | ExprNode::String { .. } => Ok(()),
         }
+    }
+
+    /// `SubstInNode.walkGraph` short of the body: `preVisit` notes each substituted
+    /// expression (an `APSubstInNode` is not noted), then the expressions are walked.
+    fn walk_substs(&mut self, e: ExprId) -> EvalResult<()> {
+        let graph = self.ev.tool().graph();
+        let (ExprNode::SubstIn { substs, .. } | ExprNode::APSubstIn { substs, .. }) = graph.expr(e) else {
+            unreachable!("only a substitution node has substitutions")
+        };
+        let exprs: Vec<ExprOrOpArg> = substs.iter().map(|s| s.expr).collect();
+        if matches!(graph.expr(e), ExprNode::SubstIn { .. }) {
+            for (i, s) in exprs.iter().enumerate() {
+                if let ExprOrOpArg::Expr(x) = s {
+                    self.substs.insert(*x, (e, i as u32));
+                }
+            }
+        }
+        for s in exprs {
+            self.walk_arg(s)?;
+        }
+        Ok(())
     }
 
     fn walk_arg(&mut self, a: ExprOrOpArg) -> EvalResult<()> {
@@ -788,14 +803,6 @@ fn label(graph: &SemanticGraph, op_def: Option<OpDefId>, name: Option<tlars_sany
 pub(crate) fn create(ev: &mut Ev<'_>) -> EvalResult<CostModel> {
     let tool = ev.tool();
     let graph = tool.graph();
-    // TLC evaluates the `SubstInNode` an action was reached through and binds each
-    // substitution to a thunk counting into `cm.getSubst(subst)`; tlars binds them once when
-    // it splits the actions, without a model.
-    let substituted =
-        |w: &ExprId| matches!(graph.expr(*w), ExprNode::SubstIn { substs, .. } | ExprNode::APSubstIn { substs, .. } if !substs.is_empty());
-    if tool.init_actions().iter().chain(tool.actions()).any(|a| a.wraps.iter().any(substituted)) {
-        return Err(EvalError::unimplemented("-coverage of an action reached through INSTANCE substitutions (M5 unit 7)".into()));
-    }
     // `processConfigPossible` wires `_Possible!_Track` in as constraints, which then have
     // models of their own in the generated module.
     if !tool.possible.is_empty() {
@@ -817,7 +824,7 @@ pub(crate) fn create(ev: &mut Ev<'_>) -> EvalResult<CostModel> {
     let mut init = Vec::new();
     for a in tool.init_actions() {
         let pred = a.located_at();
-        init.push(c.action(pred, Relation::Init, label(graph, a.op_def, a.name, pred))?);
+        init.push(c.wrapped_action(&a.wraps, a.pred, Relation::Init, label(graph, a.op_def, a.name, pred))?);
     }
     // Actions that share a predicate share its model.
     let mut next: Vec<CmId> = Vec::new();
@@ -827,7 +834,7 @@ pub(crate) fn create(ev: &mut Ev<'_>) -> EvalResult<CostModel> {
         let cm = match by_pred.iter().find(|(p, _)| *p == pred) {
             Some(&(_, cm)) => cm,
             None => {
-                let cm = c.action(pred, Relation::Next, label(graph, a.op_def, a.name, pred))?;
+                let cm = c.wrapped_action(&a.wraps, a.pred, Relation::Next, label(graph, a.op_def, a.name, pred))?;
                 by_pred.push((pred, cm));
                 cm
             }

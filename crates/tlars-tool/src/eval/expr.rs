@@ -1276,6 +1276,23 @@ impl<'t> Ev<'t> {
         c1
     }
 
+    /// The context under a `Specs.addSubsts` wrapper `w`, which `getInitStates` and
+    /// `getNextStates` bind each time they reach it, counting into `cm.getSubst(subst)`. The
+    /// action's context holds the same bindings already, made without a model when the
+    /// actions were split, so they are bound again only under `-coverage`, where the count
+    /// is the one difference.
+    pub(crate) fn counted_substs(&mut self, w: ExprId, c: &Ctx) -> Ctx {
+        let tool = self.tool;
+        if tool.coverage.is_none() {
+            return c.clone();
+        }
+        match tool.graph().expr(w) {
+            ExprNode::SubstIn { substs, .. } => self.subst_context(substs, c, self.cm, Some(w)),
+            ExprNode::APSubstIn { substs, .. } => self.subst_context(substs, c, self.cm, None),
+            _ => unreachable!("Specs.addSubsts wraps in substitution nodes only"),
+        }
+    }
+
     /// The context `getVar` / `getLevelBound` build for a LET: every 0-arity definition
     /// becomes a thunk over the context so far.
     pub(crate) fn let_context(&mut self, defs: &[OpDefId], c: &Ctx) -> Ctx {

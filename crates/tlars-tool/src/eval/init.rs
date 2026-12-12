@@ -45,7 +45,8 @@ impl<'t> Ev<'t> {
             return self.init_impl(pred, acts, c, ps, sink);
         };
         self.enter_generator(w)?;
-        let r = self.init_wrapped(rest, pred, acts, c, ps, sink);
+        let c1 = self.counted_substs(w, c);
+        let r = self.init_wrapped(rest, pred, acts, &c1, ps, sink);
         self.leave_generator(r.as_ref().err());
         r
     }
