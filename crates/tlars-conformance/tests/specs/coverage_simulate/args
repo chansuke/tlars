@@ -1,0 +1,6 @@
+-simulate
+num=3
+-depth
+5
+-coverage
+1
