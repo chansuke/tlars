@@ -145,6 +145,13 @@ impl<K, V> JavaHashMap<K, V> {
         table[self.index(h)].iter().find(|e| e.0 == h && eq(&e.1, key)).map(|e| &e.2)
     }
 
+    pub fn get_mut(&mut self, key: &K, hash: i32, eq: impl Fn(&K, &K) -> bool) -> Option<&mut V> {
+        let h = spread(hash);
+        let i = self.index_if_allocated(h)?;
+        let table = self.table.as_mut().expect("table");
+        table[i].iter_mut().find(|e| e.0 == h && eq(&e.1, key)).map(|e| &mut e.2)
+    }
+
     pub fn remove(&mut self, key: &K, hash: i32, eq: impl Fn(&K, &K) -> bool) -> Option<V> {
         let h = spread(hash);
         let i = self.index_if_allocated(h)?;

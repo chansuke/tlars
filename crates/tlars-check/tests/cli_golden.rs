@@ -37,10 +37,17 @@ fn usage_errors_match_tlc() {
 
         let out = Captured::default();
         let env = Env::hermetic();
+        // A run that gets past the options creates its metadir (`states/<time>`) in the
+        // working directory, and one stopped by a bad -dump file leaves it there.
+        let cwd = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("cli_golden");
+        if cwd.exists() {
+            std::fs::remove_dir_all(&cwd).expect("clear scratch");
+        }
+        std::fs::create_dir_all(&cwd).expect("scratch");
         let inv = Invocation {
             args: args.clone(),
             system_properties: Vec::new(),
-            cwd: env.temp_dir.clone(),
+            cwd,
             stdout: Box::new(out.clone()),
             stderr: Box::new(std::io::sink()),
             stdin: Box::new(std::io::empty()),

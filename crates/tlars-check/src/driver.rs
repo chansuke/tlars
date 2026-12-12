@@ -28,33 +28,50 @@ pub(crate) fn process(session: &Session<'_>) -> Exit {
     }
     // `printWelcome`, the last step of `handleParameters` (`TLC.java:1318`).
     out.message(Ec::TLC_VERSION, &[crate::VERSION]);
-    if session.options.recover.is_some() {
-        todo!("M3: -recover (UniqueString.internTbl.recover before FP64.Init, TLC.java:1349-1354)");
+    if let Some(dir) = &session.options.recover {
+        // `UniqueString.internTbl.recover(fromChkpt)` opens `<dir>/vars.chkpt` first; a
+        // `java.io.File` collapses the doubled separator in the name it reports.
+        let name = format!("{dir}/vars.chkpt");
+        let shown = collapse_separators(&name);
+        match std::fs::File::open(session.cwd.join(&shown)) {
+            Err(e) => {
+                let message = tlars_tool::io_message(&session.env.locale, &shown, &e);
+                let body = tlars_msg::unexpected_exception("java.io.FileNotFoundException", &message);
+                out.error(Ec::GENERAL, &[&body]);
+                return finish(session, Ec::GENERAL, None);
+            }
+            Ok(_) => todo!("M5: -recover from a checkpoint (UniqueString.internTbl.recover and ModelChecker.recover)"),
+        }
     }
     // `checkDumpTraceModules` (`TLC.java:1478-1492`), before the banner: these formats need
     // a CommunityModules module that TLC looks up through its resolver.
     if let Some(pc) = session.options.extras.postconditions.iter().find(|pc| NEEDS_COMMUNITY_MODULES.contains(&pc.module.as_str())) {
         todo!("M5: -dumpTrace through {}, which needs the CommunityModules on TLC's resolver", pc.module);
     }
-    let result = match &session.options.mode {
-        Mode::ModelCheck if session.options.dfid.is_some() => {
-            out.message(Ec::TLC_MODE_MC_DFS, &banner_parameters(session).iter().map(String::as_str).collect::<Vec<_>>());
-            load_tool(session).map(|tool| crate::dfid::model_check(&tool, session))
-        }
-        Mode::ModelCheck => {
-            out.message(Ec::TLC_MODE_MC, &banner_parameters(session).iter().map(String::as_str).collect::<Vec<_>>());
-            load_tool(session).map(|tool| crate::bfs::model_check(&tool, session))
-        }
-        Mode::Simulate(args) => {
-            out.message(Ec::TLC_MODE_SIMU, &simulation_banner_parameters(session).iter().map(String::as_str).collect::<Vec<_>>());
-            load_tool(session).map(|tool| crate::simulate::simulate(&tool, session, args))
-        }
+    let banner = match &session.options.mode {
+        Mode::ModelCheck if session.options.dfid.is_some() => (Ec::TLC_MODE_MC_DFS, banner_parameters(session)),
+        Mode::ModelCheck => (Ec::TLC_MODE_MC, banner_parameters(session)),
+        Mode::Simulate(_) => (Ec::TLC_MODE_SIMU, simulation_banner_parameters(session)),
     };
-    let result = match result {
-        Ok(ec) => ec,
+    out.message(banner.0, &banner.1.iter().map(String::as_str).collect::<Vec<_>>());
+    let tool = match load_tool(session) {
+        Ok(tool) => tool,
         Err(Exit::System(status)) => return Exit::System(status),
-        Err(Exit::Returned(ec)) => ec,
+        Err(Exit::Returned(ec)) => return finish(session, ec, None),
     };
+    let result = match &session.options.mode {
+        Mode::ModelCheck if session.options.dfid.is_some() => crate::dfid::model_check(&tool, session),
+        Mode::ModelCheck => crate::bfs::model_check(&tool, session),
+        Mode::Simulate(args) => crate::simulate::simulate(&tool, session, args),
+    };
+    finish(session, result, Some(&tool))
+}
+
+/// `process()`'s `finally` (`TLC.java:1446-1473`): the `-userFile` closed, 2186, and the
+/// trace-exploration spec when an error trace was recorded.
+fn finish(session: &Session<'_>, result: Ec, tool: Option<&tlars_tool::Tool>) -> Exit {
+    let out = &session.reporter;
+    out.close_user_output();
     let runtime = session.now_millis() - session.start_millis;
     let text = if session.options.tool_mode || session.property_is_true("tlc2.TLC.asMilliSeconds") {
         format!("{runtime}ms")
@@ -62,8 +79,19 @@ pub(crate) fn process(session: &Session<'_>) -> Exit {
         human_readable_runtime(runtime)
     };
     out.message(Ec::TLC_FINISHED, &[&text]);
-    // The trace-exploration spec is written only for a recorded error trace
-    // (`TraceExplorationSpec.java:73-76`), and no trace is recorded before M3's search.
+    // `teSpec.generate(this.tool)`: without a tool nothing was recorded, so nothing is written.
+    if let (Some(te), Some(tool)) = (&session.te_spec, tool) {
+        let mut locals = tlars_tool::WorkerLocals::new(0, session.seed);
+        let mut ev = tool.ev(&mut locals, out);
+        let raw_constants = session.raw_constants.get().map(Vec::as_slice).unwrap_or_default();
+        let uncommented = session.property("TLC_TRACE_EXPLORER_JSON_UNCOMMENTED").is_some();
+        if let Err(e) = te.generate(&mut ev, out, raw_constants, &session.cwd, uncommented, session.now_millis()) {
+            // Comparing or fingerprinting the recorded values failed, which TLC would throw
+            // out of `process()`'s `finally`.
+            let e = tlars_tool::EvalError::unimplemented(format!("a failure while writing the trace-exploration spec: {} (M5)", e.message));
+            return Exit::Returned(out.error(Ec::GENERAL, &[&e.message]));
+        }
+    }
     Exit::Returned(result)
 }
 
@@ -169,6 +197,7 @@ fn load_tool(session: &Session<'_>) -> Result<tlars_tool::Tool, Exit> {
     let globals = globals(session);
     // Handed over once: the `Tool` outlives this scope, and nothing else reads `System.in`.
     let stdin = session.stdin.lock().take().unwrap_or_else(|| Box::new(std::io::empty()));
+    let _ = session.raw_constants.set(config.raw_constants.clone());
     let tool = match tlars_tool::build_tool(ToolInput { graph, config, globals, extras: session.options.extras.clone(), stdin, out }) {
         Ok(tool) => tool,
         Err(SpecError::Config { ec, params }) => {
@@ -277,10 +306,9 @@ fn read_config(session: &Session<'_>, user_dir: Option<&Path>, library_paths: &[
             session.options.spec.clone()
         }
     });
-    if base.ends_with(".tla") {
-        todo!("M5: a cfg embedded in a monolithic spec");
-    }
-    let name = format!("{base}.cfg");
+    // `MonolithSpecExtractor.getConfig`: a `.tla` file is read for the cfg embedded in it.
+    let monolith = base.ends_with(".tla");
+    let name = if monolith { base.clone() } else { format!("{base}.cfg") };
     // `resolve(name, false)` (`SimpleFilenameToStream.java:254-264`) keeps the part before a
     // newline; the error messages keep the whole name.
     let lookup = match name.find('\n') {
@@ -306,6 +334,8 @@ fn read_config(session: &Session<'_>, user_dir: Option<&Path>, library_paths: &[
             return Err(Exit::System(Ec::CFG_ERROR_READING_FILE.exit_status()));
         }
     };
+    // `MonolithSpecExtractor.config(fis, configFileName.replace(".tla", ""))`.
+    let text = if monolith { monolith_config(&text, &name.replace(".tla", "")) } else { text };
     match tlars_sany::cfg::parse(&text, &session.interner) {
         Ok(config) => Ok(config),
         Err(tlars_sany::cfg::CfgError::ConfigFile { code, params }) => {
@@ -407,4 +437,82 @@ pub(crate) fn human_readable_runtime(runtime: i64) -> String {
     } else {
         format!("{:02}s", seconds(runtime))
     }
+}
+
+/// `new File(name).getPath()`: repeated separators are one, and a trailing one goes.
+fn collapse_separators(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars() {
+        if c == '/' && out.ends_with('/') {
+            continue;
+        }
+        out.push(c);
+    }
+    if out.len() > 1 && out.ends_with('/') {
+        out.pop();
+    }
+    out
+}
+
+/// `MonolithSpecExtractor.config(in, configName)`: the lines between a
+/// `---- CONFIG <name> ----` line and the next line that starts with `====`, trimmed. A spec
+/// without that marker gives an empty cfg.
+fn monolith_config(text: &[u8], name: &str) -> Vec<u8> {
+    let text = String::from_utf8_lossy(text);
+    let mut config = String::new();
+    let mut active = false;
+    for line in java_lines(&text) {
+        if active && line.starts_with("====") {
+            break;
+        }
+        if !active && is_config_marker(line, name) {
+            active = true;
+            // `config += " "`, which the final `trim()` drops again.
+            config.push(' ');
+            continue;
+        }
+        if active {
+            config.push_str(line);
+            config.push('\n');
+        }
+    }
+    config.trim_matches(|c: char| c <= ' ').as_bytes().to_vec()
+}
+
+/// `BufferedReader.readLine`: lines end at `\n`, `\r` or `\r\n`.
+fn java_lines(text: &str) -> Vec<&str> {
+    let mut lines = Vec::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        match rest.find(['\n', '\r']) {
+            Some(i) => {
+                lines.push(&rest[..i]);
+                let skip = if rest[i..].starts_with("\r\n") { 2 } else { 1 };
+                rest = &rest[i + skip..];
+            }
+            None => {
+                lines.push(rest);
+                rest = "";
+            }
+        }
+    }
+    lines
+}
+
+/// `line.matches("-----*\\s*CONFIG\\s+" + Pattern.quote(name) + "\\s*-----*")`.
+fn is_config_marker(line: &str, name: &str) -> bool {
+    let java_space = |c: char| matches!(c, ' ' | '\t' | '\n' | '\u{b}' | '\u{c}' | '\r');
+    let dashes = line.len() - line.trim_start_matches('-').len();
+    if dashes < 4 {
+        return false;
+    }
+    let rest = line[dashes..].trim_start_matches(java_space);
+    let Some(rest) = rest.strip_prefix("CONFIG") else { return false };
+    let after = rest.trim_start_matches(java_space);
+    if after.len() == rest.len() {
+        return false;
+    }
+    let Some(rest) = after.strip_prefix(name) else { return false };
+    let rest = rest.trim_start_matches(java_space);
+    rest.len() >= 4 && rest.chars().all(|c| c == '-')
 }

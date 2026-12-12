@@ -27,7 +27,16 @@ pub(crate) fn model_check(tool: &Tool, session: &crate::session::Session<'_>) ->
     let out = &session.reporter;
     let fpset = crate::fpset::from_options(session.options.fp_bits, None);
     let mut mc = ModelChecker::new(tool, out, fpset, session);
-    mc.model_check()
+    let result = mc.model_check();
+    // `cleanup(success)`, which runs wherever the summary was printed: the dump is closed,
+    // then the metadir goes. An early return of `modelCheckImpl` skips both.
+    if let Some(success) = *mc.cleanup.lock() {
+        if let Some(writer) = mc.writer {
+            writer.close();
+        }
+        session.delete_meta_dir(success);
+    }
+    result
 }
 
 /// What went wrong first. One variant per `setErrState` cause.
@@ -169,6 +178,11 @@ pub(crate) struct ModelChecker<'a> {
     /// `printedLivenessErrorStack`: a worker has re-run a failed liveness step to print
     /// its nested expressions, and every later failure is dropped.
     pub(crate) printed_liveness_error_stack: std::sync::atomic::AtomicBool,
+    /// `allStateWriter` (`-dump`).
+    pub(crate) writer: Option<&'a crate::state_writer::StateWriter>,
+    /// `cleanup(success)` is due: `printSummary(success)` ran, which TLC always follows
+    /// with it.
+    cleanup: Mutex<Option<bool>>,
 }
 
 impl<'a> ModelChecker<'a> {
@@ -176,7 +190,7 @@ impl<'a> ModelChecker<'a> {
         tool: &'a Tool,
         out: &'a dyn Report,
         fpset: Box<dyn FpSet>,
-        session: &crate::session::Session<'_>,
+        session: &'a crate::session::Session<'_>,
     ) -> ModelChecker<'a> {
         let workers = tool.globals().workers.max(1);
         let mc = ModelChecker {
@@ -199,6 +213,8 @@ impl<'a> ModelChecker<'a> {
             old_generated: AtomicU64::new(0),
             old_distinct: AtomicU64::new(0),
             printed_liveness_error_stack: std::sync::atomic::AtomicBool::new(false),
+            writer: session.state_writer.as_ref(),
+            cleanup: Mutex::new(None),
         };
         // `AbstractChecker`'s constructor ends in `createConfig()` (`:150`), which reads
         // `TLCGetSet.MODE` and builds a `RecordValue`: both classes initialise here, ahead of
@@ -753,6 +769,7 @@ impl<'a> ModelChecker<'a> {
 
     /// `printSummary` (`ModelChecker.java:893-932`).
     fn print_summary(&self, success: bool) {
+        *self.cleanup.lock() = Some(success);
         self.report_coverage();
         let generated = self.states_generated();
         let distinct = self.fpset.size();
@@ -1045,6 +1062,7 @@ impl<'a> ModelChecker<'a> {
                     let shown = ev.print_state(&cur.state, None)?;
                     let label = ev.state_label(&step);
                     let fp = ev.fingerprint(&cur.state)?.raw() as i64;
+                    ev.record_trace_state(&PartialState::from_state(&cur.state), 1)?;
                     self.out.state(Ec::TLC_STATE_PRINT2, &["1", &label, &shown, &fp.to_string()]);
                 }
                 // `prefix` is `new TLCStateInfo[0]` once `s1` is initial
@@ -1191,6 +1209,7 @@ impl<'a> ModelChecker<'a> {
             Some(computed) => line.fp.unwrap_or(computed).raw() as i64,
             None => -1,
         };
+        ev.record_trace_state(current, line.number as i32)?;
         self.out.state(Ec::TLC_STATE_PRINT2, &[&line.number.to_string(), &line.label, &shown, &fp.to_string()]);
         Ok(aliased)
     }
@@ -1272,6 +1291,9 @@ impl InitSink<'_, '_> {
             let fp = ev.fingerprint(&state)?;
             seen = mc.fpset.put(fp) == crate::fpset::Seen::Old;
             if !seen {
+                if let Some(writer) = mc.writer {
+                    writer.write_state(ev, crate::state_writer::Node { state: &state, fp, level: 1 })?;
+                }
                 let ptr = mc.traces.append(0, None, fp);
                 mc.traces.record_level(0, 1);
                 // `writeState(initialState, fp)` sets `initialState.uid`, which is what

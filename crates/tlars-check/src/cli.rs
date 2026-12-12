@@ -1,5 +1,7 @@
-//! `TLC.handleParameters` (`TLC.java:441-1340`), option by option. Pure: files are not
-//! opened and directories not created here; the session does that after a successful parse.
+//! `TLC.handleParameters` (`TLC.java:441-1340`), option by option. Two effects happen while
+//! the options are read, as in TLC: `-userFile` creates its file, and `-fpmem` with an
+//! absolute size prints a notice. Both go to [`ParseEffects`]; nothing else is opened or
+//! created here.
 //! Defaults are the TLC constructor's (`:216-238`): deadlock checking on (`-deadlock`
 //! turns it *off*), random fp index and seed unless given.
 
@@ -110,6 +112,16 @@ pub(crate) struct Options {
     pub(crate) extras: CliSpecExtras,
 }
 
+/// What `handleParameters` did besides building the options, kept whether or not the
+/// parse succeeds.
+#[derive(Debug, Default)]
+pub(crate) struct ParseEffects {
+    /// Lines printed to `ToolIO.out` while parsing, before the welcome line.
+    pub(crate) printed: Vec<String>,
+    /// `tlc2.module.TLC.OUTPUT`: the last `-userFile`, created when it was read.
+    pub(crate) user_file: Option<std::fs::File>,
+}
+
 /// Why `handleParameters` returned `false` (exit 1).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum CliExit {
@@ -192,8 +204,9 @@ fn parse_codes(arg: &str, reject_sany_errors: bool) -> Result<Codes, String> {
     Ok(codes)
 }
 
-/// `TLC.handleParameters`. `cores` answers `-workers auto`.
-pub(crate) fn parse(args: &[String], cores: usize) -> Result<Options, CliExit> {
+/// `TLC.handleParameters`. `cores` answers `-workers auto`; `cwd` is what a relative
+/// `-userFile` resolves against.
+pub(crate) fn parse(args: &[String], cores: usize, cwd: &std::path::Path, fx: &mut ParseEffects) -> Result<Options, CliExit> {
     let mut o = Options {
         spec: String::new(),
         config: None,
@@ -539,7 +552,14 @@ pub(crate) fn parse(args: &[String], cores: usize) -> Result<Options, CliExit> {
                 o.metadir = Some(format!("{dir}/"));
             }
             "-userFile" => {
-                o.user_file = Some(next_arg!("Error: need to specify the full qualified file.").to_string());
+                let path = next_arg!("Error: need to specify the full qualified file.");
+                // `new BufferedWriter(new FileWriter(new File(path)))`: created (or truncated)
+                // now, so a bad path fails here, ahead of the options after it.
+                match std::fs::File::create(cwd.join(path)) {
+                    Ok(file) => fx.user_file = Some(file),
+                    Err(_) => return Err(CliExit::usage("Error: Failed to create user output log file.", o.tool_mode)),
+                }
+                o.user_file = Some(path.to_string());
             }
             "-workers" => {
                 let v = next_arg!("Error: expect an integer or 'auto' for -workers option.");
@@ -588,9 +608,15 @@ pub(crate) fn parse(args: &[String], cores: usize) -> Result<Options, CliExit> {
                 if size < 0.0 {
                     return Err(bad());
                 }
-                // The deprecation notice for an absolute size is printed by the session,
-                // after the welcome line, in TLC's position (`ToolIO.out` during parsing).
-                o.fp_mem = Some(if size > 1.0 { FpMem::Absolute(size as u64) } else { FpMem::Ratio(size) });
+                o.fp_mem = Some(if size > 1.0 {
+                    fx.printed.push(
+                        "Using -fpmem with an abolute memory value has been deprecated. Please allocate memory for the TLC process via the JVM mechanisms and use -fpmem to set the fraction to be used for fingerprint storage."
+                            .to_string(),
+                    );
+                    FpMem::Absolute(size as u64)
+                } else {
+                    FpMem::Ratio(size)
+                });
             }
             "-fpbits" => {
                 let v = next_arg!("Error: fpbits required.");

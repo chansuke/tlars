@@ -221,8 +221,9 @@ pub trait NextSink {
     fn has_states(&self) -> bool {
         false
     }
-    /// `addUnsatisfiedState` (only `-dump ... constrained` and the debugger care).
-    fn add_unsatisfied(&mut self, _ev: &mut Ev<'_>, _s0: &State, _action: ActionId, _s1: &PartialState) -> Flow {
+    /// `addUnsatisfiedState` (only `-dump ... constrained` and the debugger care): every
+    /// variable is assigned, and the conjunct `pred` is false.
+    fn add_unsatisfied(&mut self, _ev: &mut Ev<'_>, _s0: &State, _action: ActionId, _s1: &PartialState, _pred: ExprId) -> Flow {
         Ok(())
     }
 }
@@ -375,43 +376,73 @@ impl<'t> Ev<'t> {
     }
     /// `isInModel`: all CONSTRAINTs.
     pub fn is_in_model(&mut self, s: &State) -> EvalResult<bool> {
-        let checks = self.tool.model_constraints.len();
-        for i in 0..checks {
-            let (expr, ctx) = {
-                let check = &self.tool.model_constraints[i];
-                (check.expr, check.ctx.clone())
-            };
-            let cm = self.tool.coverage.as_ref().map_or(crate::cost::CmId::DO_NOT_RECORD, |m| m.model_constraints[i]);
-            let holds = self.is_valid_in(expr, &ctx, crate::state::StateRef::Full(s), crate::state::StateRef::Empty, cm)?;
-            // `isInModel(constraint, state)`: a rejection counts as an invocation, a pass as
-            // a secondary count.
-            if !holds {
-                self.cm_add(cm, 1);
+        for i in 0..self.tool.model_constraints.len() {
+            if !self.model_constraint_holds(i, s)? {
                 return Ok(false);
             }
-            self.cm_add_secondary(cm, 1);
         }
         self.track_possible(false, crate::state::StateRef::Full(s), crate::state::StateRef::Empty)?;
         Ok(true)
     }
+    /// `isInModel(constraint, state)` for the `i`th CONSTRAINT: a rejection counts as an
+    /// invocation, a pass as a secondary count.
+    pub fn model_constraint_holds(&mut self, i: usize, s: &State) -> EvalResult<bool> {
+        let (expr, ctx) = {
+            let check = &self.tool.model_constraints[i];
+            (check.expr, check.ctx.clone())
+        };
+        let cm = self.tool.coverage.as_ref().map_or(crate::cost::CmId::DO_NOT_RECORD, |m| m.model_constraints[i]);
+        let holds = self.is_valid_in(expr, &ctx, crate::state::StateRef::Full(s), crate::state::StateRef::Empty, cm)?;
+        if holds {
+            self.cm_add_secondary(cm, 1)
+        } else {
+            self.cm_add(cm, 1)
+        }
+        Ok(holds)
+    }
     /// `isInActions`: all ACTION_CONSTRAINTs.
     pub fn is_in_actions(&mut self, s0: &State, s1: &State) -> EvalResult<bool> {
-        let checks = self.tool.action_constraints.len();
-        for i in 0..checks {
-            let (expr, ctx) = {
-                let check = &self.tool.action_constraints[i];
-                (check.expr, check.ctx.clone())
-            };
-            let cm = self.tool.coverage.as_ref().map_or(crate::cost::CmId::DO_NOT_RECORD, |m| m.action_constraints[i]);
-            let holds = self.is_valid_in(expr, &ctx, crate::state::StateRef::Full(s0), crate::state::StateRef::Full(s1), cm)?;
-            if !holds {
-                self.cm_add(cm, 1);
+        for i in 0..self.tool.action_constraints.len() {
+            if !self.action_constraint_holds(i, s0, s1)? {
                 return Ok(false);
             }
-            self.cm_add_secondary(cm, 1);
         }
         self.track_possible(true, crate::state::StateRef::Full(s0), crate::state::StateRef::Full(s1))?;
         Ok(true)
+    }
+    /// `isInActions(constraint, s1, s2)` for the `i`th ACTION_CONSTRAINT.
+    pub fn action_constraint_holds(&mut self, i: usize, s0: &State, s1: &State) -> EvalResult<bool> {
+        let (expr, ctx) = {
+            let check = &self.tool.action_constraints[i];
+            (check.expr, check.ctx.clone())
+        };
+        let cm = self.tool.coverage.as_ref().map_or(crate::cost::CmId::DO_NOT_RECORD, |m| m.action_constraints[i]);
+        let holds = self.is_valid_in(expr, &ctx, crate::state::StateRef::Full(s0), crate::state::StateRef::Full(s1), cm)?;
+        if holds {
+            self.cm_add_secondary(cm, 1)
+        } else {
+            self.cm_add(cm, 1)
+        }
+        Ok(holds)
+    }
+    /// How many CONSTRAINTs and ACTION_CONSTRAINTs there are (`getModelConstraints()`,
+    /// `getActionConstraints()`).
+    pub fn constraint_counts(&self) -> (usize, usize) {
+        (self.tool.model_constraints.len(), self.tool.action_constraints.len())
+    }
+    /// `SemanticNode.toString()` of the `i`th CONSTRAINT and ACTION_CONSTRAINT expression:
+    /// its location.
+    pub fn model_constraint_location(&self, i: usize) -> String {
+        self.expr_location(self.tool.model_constraints[i].expr)
+    }
+    pub fn action_constraint_location(&self, i: usize) -> String {
+        self.expr_location(self.tool.action_constraints[i].expr)
+    }
+    /// `SemanticNode.toString()`: the node's location, `line L, col C to line L2, col C2 of
+    /// module M` (`SemanticNode.java:481-489`).
+    pub fn expr_location(&self, e: ExprId) -> String {
+        let graph = &self.tool.graph;
+        graph.loc(e).tlc_text(graph.interner())
     }
     /// `TLCStateMut.fingerPrint` (`TLCStateMut.java:171-237`): with no SYMMETRY and no VIEW,
     /// the values' own fingerprints in `vars[]` order. Each value normalises itself on the
@@ -642,6 +673,11 @@ impl<'t> Ev<'t> {
     /// a fingerprint stack trace through the expressions of `_Possible` and of the module it
     /// generated, which the shortcut has no nodes for. The run stops instead of guessing it.
     pub(crate) fn possible_counts(&mut self) -> EvalResult<Vec<(Atom, i32)>> {
+        // `TLCGetOrDefault` itself, which fails under `-dfid` before the first level.
+        if self.dfid_has_no_worker() {
+            let npe = crate::modules::tlc_ext::no_dfid_worker();
+            return Err(crate::modules::wrap_method(self, "TLCExt", "TLCGetOrDefault", npe));
+        }
         let stored = self.registers()?.get_named(self.possible_register());
         match stored {
             None => Ok(Vec::new()),
@@ -684,16 +720,20 @@ impl<'t> Ev<'t> {
     }
 
     /// The register bank of the worker evaluating (`IdThread.localValues` and its named
-    /// registers). A `DFIDModelChecker` has no worker while it computes the initial states
-    /// and starts a new one with empty registers for every level, so under `-dfid` what a
-    /// register holds depends on when it was written; tlars stops instead of guessing.
+    /// registers). A `DFIDModelChecker` has no worker while it computes the initial states,
+    /// and starts a new one with empty registers for every level ([`Tool::start_dfid_worker`]).
     pub(crate) fn registers(&self) -> EvalResult<tlars_java::sync::MutexGuard<'_, crate::effects::Registers>> {
-        if matches!(self.tool.globals.run_mode, crate::globals::RunMode::Dfid) {
+        if self.dfid_has_no_worker() {
             return Err(EvalError::unimplemented(
-                "the worker registers under -dfid, where the initial states have no worker and each level starts a new one (M5)".into(),
+                "the registers under -dfid before the first level, when DFIDModelChecker.workers[0] is null (M5)".into(),
             ));
         }
         Ok(self.tool.registers.lock())
+    }
+
+    /// `-dfid` before its first level, when `mainChecker.workers[0]` is null.
+    pub(crate) fn dfid_has_no_worker(&self) -> bool {
+        self.tool.dfid_no_worker.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// `_Possible.KEY`, the one named register `_Track` and `_Counts` share.
@@ -968,6 +1008,31 @@ impl<'t> Ev<'t> {
             Some(n) => self.tool.graph.interner().text(n).to_string(),
             None => "UnnamedAction".to_string(),
         }
+    }
+    /// `Action.getInvocationSignature()` (`Action.java:182-192`): the name, then the values
+    /// of the definition's parameters the context binds, in parentheses and joined by `,`.
+    pub fn action_signature(&mut self, a: ActionId) -> String {
+        let name = self.action_name(a);
+        let action = &self.tool.actions[a.index()];
+        let (op_def, ctx) = (action.op_def, action.ctx.clone());
+        let graph = &self.tool().graph;
+        let params = op_def.map(|d| graph.op_def(d).params.clone()).unwrap_or_default();
+        let mut names = Vec::new();
+        let mut shown = Vec::new();
+        for &p in params.iter() {
+            if let Some(crate::ctx::Binding::Value(v)) = ctx.lookup(tlars_sany::graph::SymbolRef::Param(p)) {
+                // `Collectors.toMap` into a `LinkedHashMap` keeps the first of two parameters
+                // with one name.
+                let param_name = graph.param(p).name;
+                if names.contains(&param_name) {
+                    continue;
+                }
+                names.push(param_name);
+                let v = v.clone();
+                shown.push(v.to_tlc_string(self).unwrap_or_default());
+            }
+        }
+        if shown.is_empty() { name } else { format!("{name}({})", shown.join(",")) }
     }
     /// `Action.toString()` (`Action.java:95-98`): `<Action ...>` with the generic word, not
     /// the action's name and not its bound parameters.

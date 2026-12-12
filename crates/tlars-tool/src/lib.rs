@@ -12,6 +12,7 @@ mod coverage;
 mod ctx;
 mod effects;
 mod error;
+mod error_trace;
 mod eval;
 mod fp64;
 #[rustfmt::skip]
@@ -27,7 +28,8 @@ mod value;
 
 pub use actions::{Action, ActionId};
 pub use effects::{MainChecker, Simulator, SimulatorConfig};
-pub use error::{EvalError, EvalErrorData, EvalErrorKind, EvalResult, Flow, Halt};
+pub use error::{EvalError, EvalErrorData, EvalErrorKind, EvalResult, Flow, Halt, io_message};
+pub use error_trace::{McError, McState, McVariable};
 pub use eval::{Aliased, CallStack, Deferred, Ev, EvalControl, InitSink, NextSink, SpecAction, StateInfo, WorkerLocals};
 pub use fp64::{Fp, FpKey};
 pub use globals::{LnCheck, RunMode, TlcGlobals};

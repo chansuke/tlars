@@ -557,7 +557,7 @@ public class JavaGolden {
     // "<pattern>\t<offset minutes>\t<epoch millis>\t<formatted>"
     static void dates(Path p) throws IOException {
         String[] patterns = {"yyyy-MM-dd HH:mm:ss", "D'd' HH'h'", "HH'h' mm'min'", "mm'min' ss's'", "ss's'",
-                "yy-MM-dd-HH-mm-ss.SSS", "yy-MM-dd-HH-mm-ss"};
+                "yy-MM-dd-HH-mm-ss.SSS", "yy-MM-dd-HH-mm-ss", "EEE MMM dd HH:mm:ss zzz yyyy"};
         int[] offsets = {0, 540, -300, 330};
         List<Long> ms = new ArrayList<>(List.of(0L, 999L, 59_999L, 3_599_999L, 86_399_999L, 86_400_000L,
                 31L * 86_400_000L, 1_763_380_000_000L, 951_782_400_000L, 4_102_444_800_000L, -1L));
@@ -568,7 +568,8 @@ public class JavaGolden {
         try (PrintWriter w = open(p)) {
             for (String pat : patterns) {
                 for (int off : offsets) {
-                    SimpleDateFormat f = new SimpleDateFormat(pat);
+                    // `Date.toString()` formats in `Locale.US`, the only locale the names follow.
+                    SimpleDateFormat f = new SimpleDateFormat(pat, java.util.Locale.US);
                     f.setTimeZone(TimeZone.getTimeZone(java.time.ZoneOffset.ofTotalSeconds(off * 60)));
                     for (long m : ms) {
                         w.println(pat + "\t" + off + "\t" + m + "\t" + f.format(m));

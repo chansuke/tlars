@@ -1,0 +1,4 @@
+-generateSpecTE
+-noTEBin
+-teSpecOutDir
+te_out.tla

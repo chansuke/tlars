@@ -105,6 +105,7 @@ fn date_format_matches_java() {
         Pattern::Second,
         Pattern::MetaDir,
         Pattern::MetaDirSeconds,
+        Pattern::DateToString,
     ];
     for line in golden("date_format.txt").lines() {
         let f: Vec<&str> = line.split('\t').collect();

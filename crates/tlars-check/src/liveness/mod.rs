@@ -409,6 +409,7 @@ fn print_trace(ev: &mut Ev<'_>, sol: &Solution, lasso: &worker::LassoFps) -> Eva
     print_counterexample(ev, &violated, &printables)?;
     let last_fp = states[last].info.fp.expect("a step looked up by fingerprint").raw();
     let back_action = if last_fp == cycle_fp {
+        ev.record_trace_stuttering();
         ev.out().state(Ec::TLC_STATE_PRINT3, &[&(cycle_number + 1).to_string()]);
         if !sol.has_empty_pem_and_box_free_promises() {
             stuttering_warning(ev)?;
@@ -417,6 +418,7 @@ fn print_trace(ev: &mut Ev<'_>, sol: &Solution, lasso: &worker::LassoFps) -> Eva
     } else {
         let back = successor(ev, &states[last], cycle_fp)?;
         let label = ev.state_label(&back.info);
+        ev.record_trace_back_to_state(cycle_number as i32);
         ev.out().state(Ec::TLC_BACK_TO_STATE, &[&cycle_number.to_string(), &label]);
         back.info.action
     };
@@ -482,6 +484,7 @@ fn print_counterexample(ev: &mut Ev<'_>, violated: &[tlars_sany::Atom], printabl
             Some(computed) => p.fp.unwrap_or(computed).raw() as i64,
             None => -1,
         };
+        ev.record_trace_state(p.aliased.original(), p.number as i32)?;
         ev.out().state(Ec::TLC_STATE_PRINT2, &[&p.number.to_string(), &p.label, &shown, &fp.to_string()]);
     }
     Ok(())

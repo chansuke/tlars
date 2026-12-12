@@ -183,6 +183,9 @@ pub struct Tool {
     /// `TLCSet`'s registers, which live in TLC's worker threads and so outlast any one
     /// `WorkerLocals` (`effects::Registers`).
     pub(crate) registers: tlars_java::sync::Mutex<crate::effects::Registers>,
+    /// Under `-dfid`, no worker exists yet: `DFIDModelChecker.workers[0]` is null until the
+    /// first level starts one, so there are no registers to read.
+    pub(crate) dfid_no_worker: std::sync::atomic::AtomicBool,
     /// `TLCEval`'s tool objects: `arg.setToolObject(tool.getId(), eval)` for a constant
     /// argument evaluated with an empty context (`TLCEval.tlcEvalConst`). The tool objects
     /// `SpecProcessor` writes are in [`Bindings`], which is frozen with the `Tool`; this is
@@ -209,6 +212,10 @@ pub struct Tool {
     pub(crate) next_state_spec: Option<(ExprId, crate::ctx::Ctx)>,
     /// The `CostModel`s `CostModelCreator.create` gives the actions under `-coverage`.
     pub(crate) coverage: Option<crate::coverage::CostModel>,
+    /// The names `defns` binds to something, sorted: what `Defns.get` finds.
+    pub(crate) defined_names: Box<[Atom]>,
+    /// `TLC.recorder`: the error trace as printed, for the trace-exploration spec.
+    pub(crate) error_trace: crate::error_trace::ErrorTraceRecorder,
 }
 
 impl Tool {
@@ -313,6 +320,30 @@ impl Tool {
         let mv = ModelValue::new(name, count as u16, text);
         added.push(mv);
         Some(mv)
+    }
+    /// `new DFIDWorker(..)` for a level of `-dfid`: a new `IdThread`, whose registers start
+    /// empty, and which `workers[0]` holds from then on.
+    pub fn start_dfid_worker(&self) {
+        *self.registers.lock() = crate::effects::Registers::default();
+        self.dfid_no_worker.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+    /// `ModelValue.mvs` after `setValues()`: every model value of the run, by creation index.
+    pub(crate) fn all_model_values(&self) -> Vec<ModelValue> {
+        let mut all = self.model_values.to_vec();
+        all.extend(self.added_model_values.lock().iter().copied());
+        all
+    }
+    /// `getSpecProcessor().getDefns().get(name) != null`.
+    pub fn defines(&self, name: &str) -> bool {
+        self.graph.interner().interned(name).is_some_and(|a| self.defined_names.binary_search(&a).is_ok())
+    }
+    /// The recorded error trace (`recorder.getMCErrorTrace()`).
+    pub fn error_trace(&self) -> Option<crate::error_trace::McError> {
+        self.error_trace.take()
+    }
+    /// `TLCState.Empty.getVarsAsStrings()`: the variables in `vars[]` order.
+    pub fn var_names(&self) -> Vec<String> {
+        self.vars.names.iter().map(|&n| self.graph.interner().text(n).to_string()).collect()
     }
     /// `ModelValue.mvs[index]`: the model value with that creation index, counting the ones
     /// `ModelValue.add` made during the run.

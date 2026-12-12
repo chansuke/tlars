@@ -18,6 +18,9 @@ pub enum Pattern {
     MetaDir,
     /// `yy-MM-dd-HH-mm-ss` (metadir names without milliseconds).
     MetaDirSeconds,
+    /// `EEE MMM dd HH:mm:ss zzz yyyy` in `Locale.US`: `Date.toString()`. The zone is named
+    /// as a zone made from the offset names itself: `UTC`, or `GMT+09:00`.
+    DateToString,
 }
 
 impl Pattern {
@@ -31,6 +34,7 @@ impl Pattern {
             Pattern::Second => "ss's'",
             Pattern::MetaDir => "yy-MM-dd-HH-mm-ss.SSS",
             Pattern::MetaDirSeconds => "yy-MM-dd-HH-mm-ss",
+            Pattern::DateToString => "EEE MMM dd HH:mm:ss zzz yyyy",
         }
     }
 }
@@ -96,6 +100,29 @@ pub fn format(pattern: Pattern, epoch_millis: i64, utc_offset_minutes: i32) -> S
         Pattern::MetaDir => format!("{yy:02}-{:02}-{:02}-{:02}-{:02}-{:02}.{:03}", c.month, c.day, c.hour, c.minute, c.second, c.millis),
         Pattern::MetaDirSeconds => {
             format!("{yy:02}-{:02}-{:02}-{:02}-{:02}-{:02}", c.month, c.day, c.hour, c.minute, c.second)
+        }
+        Pattern::DateToString => {
+            const DAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
+            const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+            let local = epoch_millis + i64::from(utc_offset_minutes) * 60_000;
+            // 1970-01-01 was a Thursday.
+            let weekday = DAYS[local.div_euclid(86_400_000).rem_euclid(7) as usize];
+            let zone = if utc_offset_minutes == 0 {
+                "UTC".to_string()
+            } else {
+                let sign = if utc_offset_minutes < 0 { '-' } else { '+' };
+                let m = utc_offset_minutes.unsigned_abs();
+                format!("GMT{sign}{:02}:{:02}", m / 60, m % 60)
+            };
+            format!(
+                "{weekday} {} {:02} {:02}:{:02}:{:02} {zone} {}",
+                MONTHS[c.month as usize - 1],
+                c.day,
+                c.hour,
+                c.minute,
+                c.second,
+                c.year
+            )
         }
     }
 }

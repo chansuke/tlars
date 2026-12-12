@@ -16,7 +16,7 @@ const TOOL_LAYERS: &[&[&str]] = &[
     &["fp64", "fp64_polys", "error", "globals", "cost"],
     &["value", "state", "ctx"],
     &["actions", "effects", "symmetry"],
-    &["eval", "modules", "spec", "tool", "live", "coverage"],
+    &["eval", "modules", "spec", "tool", "live", "coverage", "error_trace"],
 ];
 
 /// `(from, to)` imports in `tlars-tool` that point up a layer, as they stood when the check

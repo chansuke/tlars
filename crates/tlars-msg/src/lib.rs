@@ -143,6 +143,9 @@ pub fn frame(class: MsgClass, ec: Ec, body: &str, tool_mode: bool) -> String {
 #[derive(Debug, PartialEq, Eq)]
 pub struct WarningAsError {
     pub ec: Ec,
+    /// The parameters `Assert.fail(code, params)` carries.
+    pub params: Vec<String>,
+    /// `MP.getMessage(ERROR, code, params)`, the exception's message.
     pub message: String,
 }
 
@@ -167,7 +170,15 @@ pub trait Report: Sync {
     fn tlc_bug(&self, ec: Ec, params: &[&str]);
     /// Unframed text, printed as is (SANY's own lines, `Print` output).
     fn raw(&self, text: &str);
+    /// Whether `-userFile` set `tlc2.module.TLC.OUTPUT`, which `Print` and `PrintT` write
+    /// to instead of `ToolIO.out`.
+    fn has_user_output(&self) -> bool;
+    /// `TLC.OUTPUT.write(text)`.
+    fn user_output(&self, text: &str);
 }
+
+/// `BufferedWriter`'s default buffer of 8192 chars.
+const USER_OUTPUT_BUFFER: usize = 8192;
 
 /// Formats the current time for `MP.now()`.
 pub type Now = Box<dyn Fn() -> String + Send + Sync>;
@@ -195,6 +206,8 @@ pub struct ReporterConfig {
 pub struct Reporter<'w> {
     inner: Mutex<ReporterInner<'w>>,
     cfg: ReporterConfig,
+    /// `tlc2.module.TLC.OUTPUT`, a `BufferedWriter` over the `-userFile`.
+    user: Option<Mutex<std::io::BufWriter<Box<dyn Write + Send + 'w>>>>,
 }
 
 struct ReporterInner<'w> {
@@ -205,7 +218,21 @@ struct ReporterInner<'w> {
 
 impl<'w> Reporter<'w> {
     pub fn new(out: Box<dyn Write + Send + 'w>, cfg: ReporterConfig) -> Self {
-        Reporter { inner: Mutex::new(ReporterInner { out, warning_history: BTreeSet::new() }), cfg }
+        Reporter { inner: Mutex::new(ReporterInner { out, warning_history: BTreeSet::new() }), cfg, user: None }
+    }
+
+    /// Sends `Print` and `PrintT` to `file` (`-userFile`).
+    pub fn with_user_output(mut self, file: Box<dyn Write + Send + 'w>) -> Self {
+        self.user = Some(Mutex::new(std::io::BufWriter::with_capacity(USER_OUTPUT_BUFFER, file)));
+        self
+    }
+
+    /// `TLC.OUTPUT.flush(); TLC.OUTPUT.close()` in `process()`'s `finally`, which ignores an
+    /// `IOException` (`TLC.java:1448-1452`).
+    pub fn close_user_output(&self) {
+        if let Some(user) = &self.user {
+            let _ = user.lock().flush();
+        }
     }
 
     fn message_text(&self, class: MsgClass, ec: Ec, params: &[&str]) -> String {
@@ -260,7 +287,7 @@ impl Report for Reporter<'_> {
     fn warning(&self, ec: Ec, params: &[&str]) -> Result<(), WarningAsError> {
         if self.cfg.as_errors.contains(&ec) {
             let cx = RenderCx { class: MsgClass::Error, tool_mode: self.cfg.tool_mode, now: (self.cfg.now)(), debug: self.cfg.debug };
-            return Err(WarningAsError { ec, message: render(ec, params, &cx) });
+            return Err(WarningAsError { ec, params: params.iter().map(|p| p.to_string()).collect(), message: render(ec, params, &cx) });
         }
         if !self.cfg.warnings_enabled {
             return Ok(());
@@ -288,6 +315,17 @@ impl Report for Reporter<'_> {
         let mut inner = self.inner.lock();
         let _ = inner.out.write_all(text.as_bytes());
         let _ = inner.out.flush();
+    }
+
+    fn has_user_output(&self) -> bool {
+        self.user.is_some()
+    }
+
+    fn user_output(&self, text: &str) {
+        let Some(user) = &self.user else { return self.raw(text) };
+        if user.lock().write_all(text.as_bytes()).is_err() {
+            todo!("M6: a failed -userFile write, which TLC reports with MP.printError(EC.GENERAL, e)");
+        }
     }
 }
 

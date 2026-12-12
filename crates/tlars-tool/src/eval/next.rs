@@ -604,7 +604,7 @@ impl<'t> Ev<'t> {
                             .into());
                     };
                     if !b {
-                        return self.with_cm(crate::cost::CmId::DO_NOT_RECORD, |ev| sink.add_unsatisfied(ev, s0, a.id(), s1));
+                        return self.with_cm(crate::cost::CmId::DO_NOT_RECORD, |ev| sink.add_unsatisfied(ev, s0, a.id(), s1, item.pred));
                     }
                 }
                 ActKind::Unchanged => return self.process_unchanged(a, item.pred, item.next, item.ctx, s0, s1, sink),

@@ -5,8 +5,10 @@ use super::{ErrState, ModelChecker, is_java_error};
 use crate::fpset::{FpSet, Seen};
 use crate::liveness::SetOfStates;
 use crate::queue::Queued;
+use crate::state_writer::{Flags, Node};
 use std::sync::atomic::Ordering;
 use std::sync::atomic::Ordering::Relaxed;
+use tlars_sany::graph::ExprId;
 use tlars_tool::{ActionId, Ev, Flow, Halt, NextSink, PartialState, State, WorkerLocals};
 
 pub(super) struct Worker<'a> {
@@ -94,6 +96,15 @@ impl<'a> Worker<'a> {
                 // `doNextCheckLiveness`: the stuttering step goes in last.
                 let mut ev = mc.tool.ev(&mut self.locals, mc.out);
                 succs.put(&mut ev, cur.fp, cur.state.clone());
+                let stuttering = match mc.writer {
+                    Some(writer) => writer.write_stuttering(&mut ev, node(&cur)),
+                    None => Ok(()),
+                };
+                if let Err(e) = stuttering {
+                    mc.next_failed(&cur, None, e);
+                    self.sink.live_successors = None;
+                    return Err(Halt::Stop);
+                }
                 match live.add_next_state(&mut ev, &cur, &succs, &mc.printed_liveness_error_stack) {
                     Err(e) => self.live_failed(&cur, &succs, e),
                     // `printErrorTrace` ends with `mainChecker.stop()`, `setErrState(..,
@@ -226,12 +237,36 @@ impl<O: SeenOracle> NextSink for WorkerSink<'_, O> {
             other => other,
         }
     }
+
+    /// `Worker.addUnsatisfiedState`: only a constrained dot dump records it.
+    fn add_unsatisfied(&mut self, ev: &mut Ev<'_>, s0: &State, action: ActionId, s1: &PartialState, pred: ExprId) -> Flow {
+        let Some(writer) = self.mc.writer.filter(|w| w.is_constrained()) else { return Ok(()) };
+        let Some(succ) = ev.complete(s1) else { return Ok(()) };
+        let fp = ev.fingerprint(&succ)?;
+        let succ_node = Node { state: &succ, fp, level: self.cur.level + 1 };
+        let pred = ev.expr_location(pred);
+        writer.write_successor(
+            ev,
+            Node { state: s0, fp: self.cur.fp, level: self.cur.level },
+            succ_node,
+            Flags::NotInModel,
+            Some(action),
+            Some(&pred),
+        )?;
+        Ok(())
+    }
+}
+
+/// The expanded state as the dump writer sees it.
+fn node(cur: &Queued) -> Node<'_> {
+    Node { state: &cur.state, fp: cur.fp, level: cur.level }
 }
 
 impl<O: SeenOracle> WorkerSink<'_, O> {
     fn examine(&mut self, ev: &mut Ev<'_>, s0: &State, action: ActionId, succ: &mut State) -> Flow {
         let mc = self.mc;
         let in_model = ev.is_in_model(succ)? && ev.is_in_actions(s0, succ)?;
+        let succ_level = self.cur.level + 1;
         // `unseen` defaults to true: out-of-model successors are invariant-checked every time.
         let mut unseen = true;
         let mut new_ptr = None;
@@ -239,6 +274,11 @@ impl<O: SeenOracle> WorkerSink<'_, O> {
         if in_model {
             let fp = ev.fingerprint(succ)?;
             unseen = self.seen.seen(fp) == Seen::New;
+            if let Some(writer) = mc.writer {
+                let flags = if unseen { Flags::Unseen } else { Flags::Seen };
+                let succ_node = Node { state: succ, fp, level: succ_level };
+                writer.write_successor(ev, node(self.cur), succ_node, flags, Some(action), None)?;
+            }
             if unseen {
                 // Written before invariants run, so a violation's trace can include it.
                 let ptr = mc.traces.append(self.worker, Some(self.cur.ptr), fp);
@@ -254,6 +294,23 @@ impl<O: SeenOracle> WorkerSink<'_, O> {
             }
             if let Some(live) = self.st.live_successors.as_mut() {
                 live.put(ev, fp, succ.clone()); // even if seen
+            }
+        } else if let Some(writer) = mc.writer.filter(|w| w.is_constrained()) {
+            // Each constraint the successor fails gets an edge of its own.
+            let fp = ev.fingerprint(succ)?;
+            let succ_node = Node { state: succ, fp, level: succ_level };
+            let (model, actions) = ev.constraint_counts();
+            for i in 0..model {
+                if !ev.model_constraint_holds(i, succ)? {
+                    let pred = ev.model_constraint_location(i);
+                    writer.write_successor(ev, node(self.cur), succ_node, Flags::NotInModel, Some(action), Some(&pred))?;
+                }
+            }
+            for i in 0..actions {
+                if !ev.action_constraint_holds(i, s0, succ)? {
+                    let pred = ev.action_constraint_location(i);
+                    writer.write_successor(ev, node(self.cur), succ_node, Flags::NotInModel, Some(action), Some(&pred))?;
+                }
             }
         }
         if unseen {

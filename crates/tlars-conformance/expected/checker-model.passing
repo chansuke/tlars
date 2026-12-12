@@ -656,6 +656,7 @@ tlc/checker/possible/constant_rejected
 tlc/checker/possible/constant_true
 tlc/checker/possible/deadlock_state_witness
 tlc/checker/possible/doesnt_filter
+tlc/checker/possible/in_dfid
 tlc/checker/possible/in_simulation_unwitnessed
 tlc/checker/possible/in_simulation_witnessed
 tlc/checker/possible/initial_state_witness
