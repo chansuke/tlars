@@ -923,7 +923,8 @@ fn set_pred_member(ev: &mut Ev<'_>, p: &Arc<super::SetPredValue>, elem: &Value) 
     }
     let c1 = p.bind(ev, elem)?;
     let (s0, s1) = p.env.states();
-    match ev.eval(p.pred, &c1, s0, s1, p.env.control)? {
+    // `tool.eval(pred, con1, state, pstate, control)`, the overload that counts into no model.
+    match ev.with_cm(crate::cost::CmId::DO_NOT_RECORD, |ev| ev.eval(p.pred, &c1, s0, s1, p.env.control))? {
         Value::Bool(b) => Ok(b),
         _ => {
             let pred = ev.tool().graph().expr_tlc_text(p.pred);

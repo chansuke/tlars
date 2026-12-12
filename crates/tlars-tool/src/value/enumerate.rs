@@ -30,9 +30,9 @@ pub(crate) enum EnumOrder {
 /// `ValueEnumeration`. Stepping may evaluate user code (SetPred), so it takes `ev`.
 pub(crate) struct ValueEnumeration {
     state: EnumState,
-    /// The enumerated value's model under `-coverage`. Only a `SetEnumValue.Enumerator`
-    /// counts into it so far: one secondary count per `nextElement()`, the last `null`
-    /// included.
+    /// The enumerated value's model under `-coverage`. The enumerators count into it as
+    /// TLC's `nextElement()` does, each in its own way (see `next`), and the subsets and the
+    /// elements of a product take it as their own model.
     cm: crate::cost::CmId,
 }
 
@@ -107,13 +107,24 @@ impl ValueEnumeration {
         ValueEnumeration { state, cm: crate::cost::CmId::DO_NOT_RECORD }
     }
 
+    /// A lazy class's own enumerator, counting into the set's model `cm`.
+    fn counted(cm: crate::cost::CmId, state: EnumState) -> ValueEnumeration {
+        ValueEnumeration { state, cm }
+    }
+
     /// `SetEnumValue.Enumerator` over `set`, counting into the set's model.
     fn set_enum(ev: &mut Ev<'_>, set: &Arc<super::SetEnumValue>) -> EvalResult<ValueEnumeration> {
         let elems: Box<[Value]> = super::order::normalized(ev, set)?.into();
         Ok(ValueEnumeration { state: EnumState::Slice { elems, next: 0 }, cm: set.cm.get() })
     }
 
+    /// `nextElement()`. Under `-coverage` each class counts into `cm` as TLC's does:
+    /// SetEnum and SetCup once per call, the last `null` included; SetCap, SetDiff and
+    /// SetPred once per element of the enumerated side they test; UNION once per element
+    /// and once more per inner set it moves on to; a product once per component of each
+    /// element (once for the one function of an empty domain); SUBSET not at all.
     pub(crate) fn next(&mut self, ev: &mut Ev<'_>) -> EvalResult<Option<Value>> {
+        let cm = self.cm;
         match &mut self.state {
             EnumState::Empty => Ok(None),
             EnumState::OnlyEmptySet { done } => {
@@ -121,7 +132,7 @@ impl ValueEnumeration {
                     return Ok(None);
                 }
                 *done = true;
-                Ok(Some(Value::set_enum_normalized(Vec::new())))
+                Ok(Some(Value::set_enum_normalized(Vec::new()).with_cm(cm)))
             }
             EnumState::Interval { next, hi, .. } => {
                 if *next > *hi {
@@ -132,18 +143,22 @@ impl ValueEnumeration {
                 Ok(Some(v))
             }
             EnumState::Slice { elems, next } => {
-                ev.cm_add_secondary(self.cm, 1);
+                ev.cm_add_secondary(cm, 1);
                 let v = elems.get(*next).cloned();
                 *next += 1;
                 Ok(v)
             }
-            EnumState::Cup { first, second } => match first.next(ev)? {
-                Some(v) => Ok(Some(v)),
-                None => second.next(ev),
-            },
+            EnumState::Cup { first, second } => {
+                ev.cm_add_secondary(cm, 1);
+                match first.next(ev)? {
+                    Some(v) => Ok(Some(v)),
+                    None => second.next(ev),
+                }
+            }
             EnumState::Filter { inner, other, keep } => {
                 let (other, keep) = (other.clone(), *keep);
                 while let Some(elem) = inner.next(ev)? {
+                    ev.cm_add_secondary(cm, 1);
                     if other.member(ev, &elem)? == keep {
                         return Ok(Some(elem));
                     }
@@ -151,17 +166,26 @@ impl ValueEnumeration {
                 Ok(None)
             }
             EnumState::Union { outer, inner } => {
+                // TLC recurses into `nextElement()` after moving to the next inner set and
+                // counts on the way out, so each move adds one to the element's count.
+                let mut moves = 0;
                 loop {
-                    let Some(cur) = inner.as_mut() else { return Ok(None) };
+                    let Some(cur) = inner.as_mut() else {
+                        ev.cm_add_secondary(cm, moves);
+                        return Ok(None);
+                    };
                     if let Some(v) = cur.next(ev)? {
+                        ev.cm_add_secondary(cm, moves + 1);
                         return Ok(Some(v));
                     }
                     match outer.next(ev)? {
                         None => {
                             *inner = None;
+                            ev.cm_add_secondary(cm, moves);
                             return Ok(None);
                         }
                         Some(set) => {
+                            moves += 1;
                             if !set.is_enumerable() {
                                 // TLC's message prints the enumerator's identity hash
                                 // (`UnionValue.java:371-373` passes the inner class's `this`),
@@ -178,9 +202,11 @@ impl ValueEnumeration {
             EnumState::Pred { inner, set } => {
                 let set = set.clone();
                 while let Some(elem) = inner.next(ev)? {
+                    ev.cm_add_secondary(cm, 1);
                     let c1 = set.bind(ev, &elem)?;
                     let (s0, s1) = set.env.states();
-                    let res = ev.eval(set.pred, &c1, s0, s1, set.env.control)?;
+                    // `tool.eval(pred, .., cm)`: the predicate counts into the set's model.
+                    let res = ev.with_cm(cm, |ev| ev.eval(set.pred, &c1, s0, s1, set.env.control))?;
                     match res {
                         Value::Bool(true) => return Ok(Some(elem)),
                         Value::Bool(false) => {}
@@ -199,7 +225,7 @@ impl ValueEnumeration {
                 }
                 if *k == 0 {
                     subset_reset(k, indices, n, 1);
-                    return Ok(Some(Value::set_enum_normalized(Vec::new())));
+                    return Ok(Some(Value::set_enum_normalized(Vec::new()).with_cm(cm)));
                 }
                 let mut vals: Vec<Value> = vec![Value::Undef; *k];
                 let mut i = *k as isize - 1;
@@ -209,7 +235,7 @@ impl ValueEnumeration {
                         i = j as isize - 1;
                     }
                 }
-                let result = Value::set_enum_normalized(vals);
+                let result = Value::set_enum_normalized(vals).with_cm(cm);
                 if indices[0] == n - *k {
                     subset_reset(k, indices, n, *k + 1);
                     return Ok(Some(result));
@@ -228,9 +254,10 @@ impl ValueEnumeration {
                     return Ok(None);
                 }
                 let elems = current.clone();
+                ev.cm_add_secondary(cm, enums.len().max(1) as u64);
                 if enums.is_empty() {
                     *done = true;
-                    return build.element(elems).map(Some);
+                    return build.element(elems, cm).map(Some);
                 }
                 for i in (0..enums.len()).rev() {
                     match enums[i].next(ev)? {
@@ -248,7 +275,7 @@ impl ValueEnumeration {
                         }
                     }
                 }
-                build.element(elems).map(Some)
+                build.element(elems, cm).map(Some)
             }
         }
     }
@@ -316,13 +343,14 @@ fn subset_reset(k: &mut usize, indices: &mut [usize], n: usize, to: usize) {
 }
 
 impl Build {
-    fn element(&self, values: Vec<Value>) -> EvalResult<Value> {
-        Ok(match self {
+    fn element(&self, values: Vec<Value>, cm: crate::cost::CmId) -> EvalResult<Value> {
+        let element = match self {
             Build::Tuple => Value::tuple(values),
             Build::Record(names) => Value::Record(Value::record_arc(names.to_vec(), values, true)),
             Build::Fcn(domain) => Value::FcnRcd(Value::fcn_rcd_arc(domain.to_vec(), values, true)),
             Build::FcnInterval(iv) => Value::FcnRcd(Value::fcn_rcd_interval_arc(*iv, values)),
-        })
+        };
+        Ok(element.with_cm(cm))
     }
 }
 
@@ -421,12 +449,9 @@ impl Value {
     /// `elements()`: the class's own order, which is what `Ordering.UNDEFINED` asks for.
     fn native_elements(&self, ev: &mut Ev<'_>) -> EvalResult<ValueEnumeration> {
         let slice = ValueEnumeration::set_enum;
-        // The enumerators of the lazy sets count into the set's model in ways of their own,
-        // which are not ported: a set that has a model stops here rather than count wrong.
-        let has_own_enumerator = !matches!(self, Value::Interval(_) | Value::SetEnum(_));
-        if has_own_enumerator && self.cm() != crate::cost::CmId::DO_NOT_RECORD && self.converted_set().is_none() {
-            return Err(EvalError::unimplemented(format!("-coverage counts of enumerating a {} (M5 unit 7)", self.java_class())));
-        }
+        // Each lazy class's enumerator counts into the set's model (`next` says how), and
+        // the elements it builds take that model.
+        let cm = self.cm();
         match self {
             Value::Interval(i) => Ok(ValueEnumeration::of(EnumState::Interval { lo: i.lo, next: i64::from(i.lo), hi: i64::from(i.hi) })),
             // `SetEnumValue.Enumerator` normalises in its constructor, so a SetEnum has one
@@ -444,7 +469,7 @@ impl Value {
                     }
                     let first = Box::new(s.left.elements(ev, EnumOrder::Native)?.expect("enumerable"));
                     let second = Box::new(s.right.elements(ev, EnumOrder::Native)?.expect("enumerable"));
-                    Ok(ValueEnumeration::of(EnumState::Cup { first, second }))
+                    Ok(ValueEnumeration::counted(cm, EnumState::Cup { first, second }))
                 }
             },
             Value::SetCap(s) => match s.converted.get().cloned() {
@@ -462,7 +487,7 @@ impl Value {
                         ));
                     };
                     let inner = Box::new(inner.elements(ev, EnumOrder::Native)?.expect("enumerable"));
-                    Ok(ValueEnumeration::of(EnumState::Filter { inner, other, keep: true }))
+                    Ok(ValueEnumeration::counted(cm, EnumState::Filter { inner, other, keep: true }))
                 }
             },
             Value::SetDiff(s) => match s.converted.get().cloned() {
@@ -473,7 +498,7 @@ impl Value {
                         return Err(EvalError::detailed(format!("Attempted to enumerate S \\ T when S:\n{a}\nis not enumerable."), None));
                     }
                     let inner = Box::new(s.left.elements(ev, EnumOrder::Native)?.expect("enumerable"));
-                    Ok(ValueEnumeration::of(EnumState::Filter { inner, other: s.right.clone(), keep: false }))
+                    Ok(ValueEnumeration::counted(cm, EnumState::Filter { inner, other: s.right.clone(), keep: false }))
                 }
             },
             Value::Union(u) => match u.converted.get().cloned() {
@@ -497,7 +522,7 @@ impl Value {
                             Some(Box::new(set.elements(ev, EnumOrder::Native)?.expect("enumerable")))
                         }
                     };
-                    Ok(ValueEnumeration::of(EnumState::Union { outer, inner }))
+                    Ok(ValueEnumeration::counted(cm, EnumState::Union { outer, inner }))
                 }
             },
             Value::SetPred(p) => match p.converted.get().cloned() {
@@ -511,7 +536,7 @@ impl Value {
                         ));
                     }
                     let inner = Box::new(p.inner.elements(ev, EnumOrder::Native)?.expect("enumerable"));
-                    Ok(ValueEnumeration::of(EnumState::Pred { inner, set: p.clone() }))
+                    Ok(ValueEnumeration::counted(cm, EnumState::Pred { inner, set: p.clone() }))
                 }
             },
             Value::Subset(s) => match s.converted.get().cloned() {
@@ -519,7 +544,7 @@ impl Value {
                 None => {
                     let n = s.base.size(ev)? as usize;
                     if n == 0 {
-                        return Ok(ValueEnumeration::of(EnumState::OnlyEmptySet { done: false }));
+                        return Ok(ValueEnumeration::counted(cm, EnumState::OnlyEmptySet { done: false }));
                     }
                     let Some(base) = s.base.to_set_enum(ev)? else {
                         let shown = s.base.ppr(ev)?;
@@ -531,7 +556,7 @@ impl Value {
                         ));
                     };
                     let elems: Arc<[Value]> = super::order::normalized(ev, &base)?.into();
-                    Ok(ValueEnumeration::of(EnumState::Subset { elems, n, k: 0, indices: vec![0; n] }))
+                    Ok(ValueEnumeration::counted(cm, EnumState::Subset { elems, n, k: 0, indices: vec![0; n] }))
                 }
             },
             Value::KSubset(_) => Err(EvalError::unimplemented("enumerating a k-subset (M5)".into())),
@@ -554,7 +579,7 @@ impl Value {
                         }
                         enums.push(set.elements(ev, EnumOrder::Native)?.expect("enumerable"));
                     }
-                    product(ev, enums, Build::Tuple)
+                    product(ev, enums, Build::Tuple, cm)
                 }
             },
             Value::SetOfRcds(s) => match s.converted.get().cloned() {
@@ -576,7 +601,7 @@ impl Value {
                         }
                         enums.push(set.elements(ev, EnumOrder::Native)?.expect("enumerable"));
                     }
-                    product(ev, enums, Build::Record(s.names.clone()))
+                    product(ev, enums, Build::Record(s.names.clone()), cm)
                 }
             },
             Value::SetOfFcns(s) => match s.converted.get().cloned() {
@@ -614,7 +639,7 @@ impl Value {
                     for _ in 0..count {
                         enums.push(s.range.elements(ev, EnumOrder::Native)?.expect("enumerable"));
                     }
-                    product(ev, enums, build)
+                    product(ev, enums, build, cm)
                 }
             },
             _ => unreachable!("is_enumerable covers the set classes"),
@@ -624,7 +649,7 @@ impl Value {
 
 /// The odometer's first element, primed as TLC's enumerators prime it in their constructor:
 /// one empty constituent makes the whole enumeration done.
-fn product(ev: &mut Ev<'_>, mut enums: Vec<ValueEnumeration>, build: Build) -> EvalResult<ValueEnumeration> {
+fn product(ev: &mut Ev<'_>, mut enums: Vec<ValueEnumeration>, build: Build, cm: crate::cost::CmId) -> EvalResult<ValueEnumeration> {
     let mut current = Vec::with_capacity(enums.len());
     let mut done = false;
     for e in enums.iter_mut() {
@@ -636,7 +661,7 @@ fn product(ev: &mut Ev<'_>, mut enums: Vec<ValueEnumeration>, build: Build) -> E
             }
         }
     }
-    Ok(ValueEnumeration::of(EnumState::Product { enums, current, done, build }))
+    Ok(ValueEnumeration::counted(cm, EnumState::Product { enums, current, done, build }))
 }
 
 impl Value {

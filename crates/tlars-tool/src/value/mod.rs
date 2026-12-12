@@ -485,21 +485,6 @@ impl Value {
         }
     }
 
-    /// The SetEnum a lazy set has converted itself to and cached, if any.
-    pub(crate) fn converted_set(&self) -> Option<Arc<SetEnumValue>> {
-        match self {
-            Value::Subset(s) => s.converted.get().cloned(),
-            Value::KSubset(s) => s.converted.get().cloned(),
-            Value::SetOfFcns(s) => s.converted.get().cloned(),
-            Value::SetOfRcds(s) => s.converted.get().cloned(),
-            Value::SetOfTuples(s) => s.converted.get().cloned(),
-            Value::Union(s) => s.converted.get().cloned(),
-            Value::SetCup(s) | Value::SetCap(s) | Value::SetDiff(s) => s.converted.get().cloned(),
-            Value::SetPred(s) => s.converted.get().cloned(),
-            _ => None,
-        }
-    }
-
     /// `Value.cm`, the model an enumeration or conversion of the value counts into
     /// (`DO_NOT_RECORD` for the classes that have none).
     pub(crate) fn cm(&self) -> crate::cost::CmId {
@@ -746,11 +731,6 @@ impl Value {
         if let Some(set) = cache {
             return Ok(Some(set.clone()));
         }
-        // Each lazy class counts `vals.size()` into its model and passes the model on to
-        // the SetEnum it builds; its own enumerator counts too, which is not ported.
-        if self.cm() != crate::cost::CmId::DO_NOT_RECORD {
-            return Err(EvalError::unimplemented(format!("-coverage counts of converting a {} (M5 unit 7)", self.java_class())));
-        }
         // The `isNorm` each class passes to the SetEnum it builds: its own order is
         // normalised exactly when its operands' are.
         let is_norm = match self {
@@ -777,7 +757,13 @@ impl Value {
         while let Some(v) = elems.next(ev)? {
             vals.push(v)?;
         }
-        Ok(Some(set_enum_arc(vals.into_vec(), is_norm)))
+        // Each lazy class counts `vals.size()` into its model, on top of what its
+        // enumerator counted, and passes the model on to the SetEnum it builds.
+        let cm = self.cm();
+        ev.cm_add_secondary(cm, vals.size() as u64);
+        let set = set_enum_arc(vals.into_vec(), is_norm);
+        set.cm.set(cm);
+        Ok(Some(set))
     }
 
     /// `convertAndCache()`: the enumerated, deep-normalised set, published once. Comparison,
