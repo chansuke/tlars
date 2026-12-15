@@ -505,9 +505,10 @@ impl Value {
                 Some(set) => slice(ev, &set),
                 None => {
                     if !u.set.is_enumerable() {
-                        // The message prints the enumerator's identity hash
+                        // `this` is the inner `Enumerator`, whose `toString` is `Object`'s
                         // (`UnionValue.java:343-344`).
-                        return Err(EvalError::unimplemented("TLC's message for enumerating UNION of a non-enumerable set".into()));
+                        let shown = crate::value::print::ppr(ev, &tlars_java::object_to_string("tlc2.value.impl.UnionValue$Enumerator"));
+                        return Err(EvalError::detailed(format!("Attempted to enumerate the nonenumerable set:\n{shown}"), None));
                     }
                     let mut outer = Box::new(u.set.elements(ev, EnumOrder::Native)?.expect("enumerable"));
                     let inner = match outer.next(ev)? {
