@@ -50,6 +50,8 @@ const EXTERNAL_DEPENDENCIES: &[(&str, &str)] = &[
     ("tlars", "mimalloc"),
     // Transcript normalisation in the conformance harness, which is not shipped.
     ("tlars-conformance", "regex"),
+    // The conformance expectations too large to keep as text, gzip-compressed. Not shipped.
+    ("xtask", "flate2"),
 ];
 
 /// Files `xtask` writes; they follow the generator, not these rules.

@@ -37,17 +37,29 @@ mod json;
 use std::path::{Path, PathBuf};
 
 enum Task {
-    GenFidelity { check: bool },
+    GenFidelity {
+        check: bool,
+    },
     BenchRun(bench::RunArgs),
-    BenchCompare { baseline: PathBuf, candidate: PathBuf },
+    BenchCompare {
+        baseline: PathBuf,
+        candidate: PathBuf,
+    },
     Jj2rsSurvey(PathBuf),
-    Jj2rsEmit { check: bool },
+    Jj2rsEmit {
+        check: bool,
+    },
     ConformanceRecord(conformance::Args),
     ConformanceRun(conformance::Args),
+    /// One tlars run for `conformance run`, in its own process (`conformance::run_one`).
+    ConformanceRunOne {
+        dir: PathBuf,
+        args: Vec<String>,
+    },
     NormalizeTranscript(PathBuf),
 }
 
-const USAGE: &str = "usage: xtask gen-fidelity [--check]\n       xtask bench run [--engine tlc|tlars] [--workers N] [--repeat N] [--filter TEXT] [--timeout SECS]\n       xtask bench compare <baseline.jsonl> <candidate.jsonl>\n       xtask jj2rs emit [--check]\n       xtask jj2rs survey <File.java>\n       xtask conformance record [--suite S] [--context C] [--filter TEXT] [--jobs N]\n       xtask conformance run [--suite S] [--context C] [--filter TEXT] [--jobs N] [--check|--update]\n       xtask normalize-transcript <directory> < transcript";
+const USAGE: &str = "usage: xtask gen-fidelity [--check]\n       xtask bench run [--engine tlc|tlars] [--workers N] [--repeat N] [--filter TEXT] [--timeout SECS]\n       xtask bench compare <baseline.jsonl> <candidate.jsonl>\n       xtask jj2rs emit [--check]\n       xtask jj2rs survey <File.java>\n       xtask conformance record [--suite S] [--context C] [--filter TEXT] [--jobs N] [--resume]\n       xtask conformance run [--suite S] [--context C] [--filter TEXT] [--jobs N] [--check|--update]\n       xtask normalize-transcript <directory> < transcript";
 
 fn parse_args(args: &[String]) -> Result<Task, String> {
     let strs: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -61,6 +73,9 @@ fn parse_args(args: &[String]) -> Result<Task, String> {
         ["bench", "run", rest @ ..] => parse_bench_run(rest).map(Task::BenchRun),
         ["conformance", "record", rest @ ..] => parse_conformance(rest).map(Task::ConformanceRecord),
         ["conformance", "run", rest @ ..] => parse_conformance(rest).map(Task::ConformanceRun),
+        ["conformance", "run-one", dir, rest @ ..] => {
+            Ok(Task::ConformanceRunOne { dir: dir.into(), args: rest.iter().map(|a| a.to_string()).collect() })
+        }
         ["normalize-transcript", dir] => Ok(Task::NormalizeTranscript(dir.into())),
         _ => Err(USAGE.into()),
     }
@@ -73,11 +88,13 @@ fn parse_conformance(mut rest: &[&str]) -> Result<conformance::Args, String> {
         filter: None,
         jobs: std::thread::available_parallelism().map_or(4, |n| n.get()),
         mode: conformance::RunMode::Report,
+        resume: false,
     };
     loop {
         match rest {
             ["--check", tail @ ..] => (args.mode, rest) = (conformance::RunMode::Check, tail),
             ["--update", tail @ ..] => (args.mode, rest) = (conformance::RunMode::Update, tail),
+            ["--resume", tail @ ..] => (args.resume, rest) = (true, tail),
             ["--suite", v, tail @ ..] => (args.suite, rest) = (v.to_string(), tail),
             ["--context", v, tail @ ..] => {
                 args.context = tlars_conformance::Context::from_name(v).ok_or_else(|| format!("unknown context {v}"))?;
@@ -229,6 +246,7 @@ fn main() {
         Task::Jj2rsSurvey(file) => jj2rs::survey(&file),
         Task::ConformanceRecord(args) => conformance::record(&workspace_root(), &args),
         Task::ConformanceRun(args) => conformance::run(&workspace_root(), &args),
+        Task::ConformanceRunOne { dir, args } => conformance::run_one(dir, args),
         Task::Jj2rsEmit { check } => {
             jj2rs::emit(&tlaplus_src()?, &workspace_root().join("crates/tlars-sany/src/parser/generated.rs"), check)
         }
