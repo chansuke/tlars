@@ -116,7 +116,7 @@ impl Value {
             (Value::Str(a), Value::Str(b)) => Ok(a == b),
             (Value::Str(_), _) => mismatch(ev, "check", "string"),
             (Value::Interval(a), Value::Interval(b)) => interval_equals(ev, *a, *b),
-            (Value::Interval(a), _) => Value::SetEnum(a.to_set_enum_arc()).tlc_equals(ev, other),
+            (Value::Interval(a), _) => Value::SetEnum(a.to_set_enum_checked(ev)?).tlc_equals(ev, other),
             (Value::SetEnum(a), _) => {
                 let Some(b) = other.to_set_enum(ev)? else {
                     if let Value::Model(m) = other {
@@ -339,7 +339,7 @@ impl Value {
                     a.lo.cmp(&b.lo)
                 })
             }
-            (Value::Interval(a), _) => Value::SetEnum(a.to_set_enum_arc()).tlc_compare(ev, other),
+            (Value::Interval(a), _) => Value::SetEnum(a.to_set_enum_checked(ev)?).tlc_compare(ev, other),
             (Value::SetEnum(a), Value::SetEnum(b)) => set_compare(ev, a, b),
             (Value::Record(a), Value::Record(b)) => record_compare(ev, a, b),
             (Value::SetEnum(a), _) => {

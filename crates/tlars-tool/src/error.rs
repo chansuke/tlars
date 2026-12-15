@@ -29,6 +29,8 @@ pub enum EvalErrorKind {
     Unimplemented,
 }
 
+const OUT_OF_MEMORY_ERROR: &str = "java.lang.OutOfMemoryError";
+
 /// A failed evaluation, boxed so that an `EvalResult` is not much larger than its value:
 /// every evaluation step returns one, and almost all of them succeed.
 #[derive(Clone, Debug)]
@@ -137,6 +139,20 @@ impl EvalError {
     pub(crate) fn negative_array_size(size: i32) -> EvalError {
         let kind = EvalErrorKind::Jvm { class: "java.lang.NegativeArraySizeException" };
         EvalError::from(EvalErrorData { ec: Ec::GENERAL, message: size.to_string(), loc: None, kind, params: Vec::new() })
+    }
+
+    /// `new Value[n]` past the JVM's largest array, which fails before the heap is consulted:
+    /// an `OutOfMemoryError` with this message whatever `-Xmx` is.
+    pub(crate) fn array_size_exceeds_vm_limit() -> EvalError {
+        let kind = EvalErrorKind::Jvm { class: OUT_OF_MEMORY_ERROR };
+        let message = "Requested array size exceeds VM limit".to_string();
+        EvalError::from(EvalErrorData { ec: Ec::GENERAL, message, loc: None, kind, params: Vec::new() })
+    }
+
+    /// An `OutOfMemoryError`, which `TLC.process` and `doNextFailed` report as
+    /// `SYSTEM_OUT_OF_MEMORY` rather than as an exception.
+    pub fn is_out_of_memory(&self) -> bool {
+        matches!(self.kind, EvalErrorKind::Jvm { class: OUT_OF_MEMORY_ERROR })
     }
 
     /// `new FileOutputStream(name)` failing: a `FileNotFoundException` with the path as

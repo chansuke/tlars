@@ -669,7 +669,8 @@ impl<'a> ModelChecker<'a> {
         let ec = eval_error_code(&e);
         // `doNextFailed`: a stack overflow, an out-of-memory or an assertion error keeps no
         // call stack, because its replay would not reproduce the same frames.
-        let keep = !matches!(e.kind, tlars_tool::EvalErrorKind::StackOverflow | tlars_tool::EvalErrorKind::Assertion);
+        let keep =
+            !matches!(e.kind, tlars_tool::EvalErrorKind::StackOverflow | tlars_tool::EvalErrorKind::Assertion) && !e.is_out_of_memory();
         let recorded_succ = match &succ {
             Some(Succ::Complete(s)) => Some((*s).clone()),
             _ => None,
@@ -1451,6 +1452,7 @@ pub(crate) fn print_process_failure(out: &dyn Report, e: &EvalError) -> Ec {
         }
         EvalErrorKind::Runtime => out.error(e.ec, &[&e.message]),
         EvalErrorKind::StackOverflow => out.error(Ec::SYSTEM_STACK_OVERFLOW, &[]),
+        _ if e.is_out_of_memory() => out.error(Ec::SYSTEM_OUT_OF_MEMORY, &[]),
         EvalErrorKind::Unimplemented => out.error(Ec::GENERAL, &[&e.message]),
         _ => {
             let body = tlars_msg::unexpected_exception(java_class(e), &e.message);
@@ -1464,6 +1466,7 @@ fn eval_error_code(e: &EvalError) -> Ec {
     use tlars_tool::EvalErrorKind;
     match &e.kind {
         EvalErrorKind::StackOverflow => Ec::SYSTEM_STACK_OVERFLOW,
+        _ if e.is_out_of_memory() => Ec::SYSTEM_OUT_OF_MEMORY,
         EvalErrorKind::Assertion => Ec::TLC_BUG,
         EvalErrorKind::Eval => e.ec,
         _ => Ec::GENERAL,

@@ -155,6 +155,12 @@ pub struct IntervalValue {
     pub(crate) hi: i32,
 }
 
+/// The longest object array HotSpot allocates: `new Object[n]` for a larger `n` throws
+/// `OutOfMemoryError("Requested array size exceeds VM limit")` before it looks at the heap.
+/// The corpus only shows `n = Integer.MAX_VALUE`; the bound two below it is HotSpot's for
+/// 64-bit object arrays and is not checked against a recording.
+const MAX_ARRAY_LENGTH: i32 = i32::MAX - 2;
+
 impl IntervalValue {
     /// `IntervalValue.size()` (`IntervalValue.java:120-137`): counted in `long`, so an
     /// interval of more than `Integer.MAX_VALUE` elements fails instead of wrapping.
@@ -179,7 +185,17 @@ impl IntervalValue {
     }
 
     /// `toSetEnum()`: the elements in order, already normalised.
-    pub(crate) fn to_set_enum_arc(self) -> Arc<SetEnumValue> {
+    /// `IntervalValue.toSetEnum()` (`IntervalValue.java:296-303`): `new Value[size()]` first,
+    /// so an interval too large to count, or larger than the JVM's largest array, fails before
+    /// any element is made.
+    pub(crate) fn to_set_enum_checked(self, ev: &mut Ev<'_>) -> EvalResult<Arc<SetEnumValue>> {
+        if self.size(ev)? > MAX_ARRAY_LENGTH {
+            return Err(EvalError::array_size_exceeds_vm_limit());
+        }
+        Ok(self.to_set_enum_arc())
+    }
+
+    fn to_set_enum_arc(self) -> Arc<SetEnumValue> {
         let elems: Box<[Value]> = (i64::from(self.lo)..=i64::from(self.hi)).map(|n| Value::Int(n as i32)).collect();
         let norm = OnceLock::new();
         let _ = norm.set(None);
@@ -717,7 +733,7 @@ impl Value {
     fn to_set_enum_inner(&self, ev: &mut Ev<'_>) -> EvalResult<Option<Arc<SetEnumValue>>> {
         let cache = match self {
             Value::SetEnum(s) => return Ok(Some(s.clone())),
-            Value::Interval(i) => return Ok(Some(i.to_set_enum_arc())),
+            Value::Interval(i) => return Ok(Some(i.to_set_enum_checked(ev)?)),
             Value::Subset(s) => s.converted.get(),
             Value::KSubset(s) => s.converted.get(),
             Value::SetOfFcns(s) => s.converted.get(),
