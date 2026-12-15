@@ -8,6 +8,8 @@ publish = false
 [dependencies]
 tlars-check = { path = "../tlars-check" }
 tlars-conformance = { path = "../tlars-conformance" }
+# Reads and writes the expectations too large to keep as text (`conformance.rs`).
+flate2 = "1"
 
 [lints]
 workspace = true

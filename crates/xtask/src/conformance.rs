@@ -2,18 +2,19 @@
 //! pinned revision (`$TLA2TOOLS_JAR`) and against tlars.
 //!
 //! `record` runs TLC on every case and context and writes the normalised outcomes to
-//! `crates/tlars-conformance/expected/<suite>-<context>.txt`. `run` runs tlars in-process on
+//! `crates/tlars-conformance/expected/<suite>-<context>.txt`, every [`RECORD_CHUNK`] cases;
+//! `record --resume` skips the cases already there. `run` runs tlars in-process on
 //! the same cases, prints pass counts per category and writes the failures to
 //! `target/conformance/<suite>-<context>.report.txt`. The cases that pass are listed in
 //! `expected/<suite>-<context>.passing`; `run --check` fails when one of them no longer
 //! passes, and `run --update` rewrites the list.
 
 use std::collections::BTreeMap;
-use std::io::Read as _;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tlars_conformance::{Case, Context, Corpus, Expectations, Outcome, RECORDING_LOCALE, TLC_JVM_ARGS, transcript};
 
 pub(crate) struct Args {
@@ -22,6 +23,8 @@ pub(crate) struct Args {
     pub(crate) filter: Option<String>,
     pub(crate) jobs: usize,
     pub(crate) mode: RunMode,
+    /// `record` only: skip the cases the expectations already hold.
+    pub(crate) resume: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -40,6 +43,52 @@ fn corpus() -> Result<Corpus, String> {
 
 fn expected_path(root: &Path, args: &Args) -> PathBuf {
     root.join(format!("crates/tlars-conformance/expected/{}-{}.txt", args.suite, args.context.name()))
+}
+
+/// Expectations whose text is larger than this are kept gzip-compressed, at the expected path
+/// with `.gz` appended; smaller ones stay text, so a re-recording reads as a diff.
+const PLAIN_LIMIT: usize = 8 << 20;
+
+fn compressed_path(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".gz");
+    PathBuf::from(name)
+}
+
+/// The expectations at `path` or its compressed form; `None` when neither exists.
+fn read_expectations(path: &Path) -> Result<Option<Expectations>, String> {
+    let gz = compressed_path(path);
+    let text = match (path.exists(), gz.exists()) {
+        (false, false) => return Ok(None),
+        (true, true) => return Err(format!("both {} and {} exist; remove one", path.display(), gz.display())),
+        (true, false) => std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?,
+        (false, true) => {
+            let file = std::fs::File::open(&gz).map_err(|e| format!("{}: {e}", gz.display()))?;
+            let mut text = String::new();
+            flate2::read::GzDecoder::new(file).read_to_string(&mut text).map_err(|e| format!("{}: {e}", gz.display()))?;
+            text
+        }
+    };
+    Ok(Some(Expectations::parse(&text)))
+}
+
+/// Writes the expectations as text or, past [`PLAIN_LIMIT`], compressed, and removes the
+/// other form. The gzip header has no time stamp, so the same expectations give the same bytes.
+fn write_expectations(path: &Path, expected: &Expectations) -> Result<(), String> {
+    let text = expected.render();
+    let gz = compressed_path(path);
+    let (target, other, bytes) = if text.len() > PLAIN_LIMIT {
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+        let bytes = encoder.write_all(text.as_bytes()).and_then(|()| encoder.finish()).map_err(|e| format!("{}: {e}", gz.display()))?;
+        (gz.as_path(), path, bytes)
+    } else {
+        (path, gz.as_path(), text.into_bytes())
+    };
+    std::fs::write(target, bytes).map_err(|e| format!("{}: {e}", target.display()))?;
+    if other.exists() {
+        std::fs::remove_file(other).map_err(|e| format!("{}: {e}", other.display()))?;
+    }
+    Ok(())
 }
 
 fn passing_path(root: &Path, args: &Args) -> PathBuf {
@@ -100,39 +149,50 @@ fn scratch_dir(root: &Path, engine: &str, case: &Case, context: Context) -> Resu
     Ok(dir)
 }
 
+enum ChildError {
+    Timeout,
+    Spawn(String),
+}
+
+/// Runs `command` with its stdout captured and stderr discarded, killed after [`TIMEOUT`].
+/// The stdout reaches end of file when the child exits, so waiting on the reader is waiting
+/// on the child without polling.
+fn run_child(mut command: std::process::Command) -> Result<(std::process::ExitStatus, Vec<u8>), ChildError> {
+    let mut child = command
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| ChildError::Spawn(e.to_string()))?;
+    let mut stdout = child.stdout.take().expect("piped");
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout.read_to_end(&mut buf);
+        let _ = tx.send(buf);
+    });
+    match rx.recv_timeout(TIMEOUT) {
+        Ok(out) => child.wait().map(|s| (s, out)).map_err(|e| ChildError::Spawn(e.to_string())),
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            Err(ChildError::Timeout)
+        }
+    }
+}
+
 /// TLC on one case: the JVM `hosts.ts` runs, killed after [`TIMEOUT`].
 fn run_tlc(jar: &str, root: &Path, case: &Case, context: Context) -> Result<Outcome, String> {
     let dir = scratch_dir(root, "tlc", case, context)?;
     let args = case.materialize(context, &dir).map_err(|e| e.to_string())?;
     let jvm: Vec<String> = TLC_JVM_ARGS.iter().map(|a| if *a == "-Xss2m" { case.stack() } else { a.to_string() }).collect();
-    let mut child = std::process::Command::new("java")
-        .args(&jvm)
-        .args(["-cp", jar, "tlc2.TLC"])
-        .args(&args)
-        .current_dir(&dir)
-        .env("LC_ALL", RECORDING_LOCALE)
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map_err(|e| format!("java: {e}"))?;
-    let mut stdout = child.stdout.take().expect("piped");
-    let reader = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = stdout.read_to_end(&mut buf);
-        buf
-    });
-    let started = Instant::now();
-    let status = loop {
-        if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
-            break s;
-        }
-        if started.elapsed() > TIMEOUT {
-            let _ = child.kill();
-            return Err(format!("{}: TLC timed out", case.id));
-        }
-        std::thread::sleep(Duration::from_millis(20));
+    let mut command = std::process::Command::new("java");
+    command.args(&jvm).args(["-cp", jar, "tlc2.TLC"]).args(&args).current_dir(&dir).env("LC_ALL", RECORDING_LOCALE);
+    let (status, out) = match run_child(command) {
+        Ok(done) => done,
+        Err(ChildError::Timeout) => return Err(format!("{}: TLC timed out", case.id)),
+        Err(ChildError::Spawn(e)) => return Err(format!("java: {e}")),
     };
-    let out = String::from_utf8_lossy(&reader.join().expect("reader")).into_owned();
+    let out = String::from_utf8_lossy(&out).into_owned();
     let exit = status.code().ok_or_else(|| format!("{}: TLC killed by a signal", case.id))?;
     let transcript = if case.is_exit_only() {
         String::new()
@@ -142,26 +202,39 @@ fn run_tlc(jar: &str, root: &Path, case: &Case, context: Context) -> Result<Outc
     Ok(Outcome { exit, transcript })
 }
 
+/// Cases recorded between two writes of the expectations, so that a long recording that
+/// stops loses at most this many.
+const RECORD_CHUNK: usize = 1000;
+
 pub(crate) fn record(root: &Path, args: &Args) -> Result<(), String> {
     let jar = std::env::var("TLA2TOOLS_JAR").map_err(|_| "TLA2TOOLS_JAR is not set; run inside `nix develop`")?;
-    let cases = selected(args)?;
     let context = args.context;
-    let root_owned = root.to_path_buf();
-    let results = parallel(cases.clone(), args.jobs, move |case| run_tlc(&jar, &root_owned, case, context));
     let path = expected_path(root, args);
-    let mut expected = std::fs::read_to_string(&path).map(|t| Expectations::parse(&t)).unwrap_or_default();
-    let mut failures = Vec::new();
-    for (case, result) in cases.iter().zip(results) {
-        match result {
-            Ok(outcome) => {
-                expected.0.insert((case.id.clone(), context), outcome);
-            }
-            Err(e) => failures.push(e),
-        }
-    }
+    let mut expected = read_expectations(&path)?.unwrap_or_default();
+    let cases: Vec<Case> =
+        selected(args)?.into_iter().filter(|c| !args.resume || !expected.0.contains_key(&(c.id.clone(), context))).collect();
     std::fs::create_dir_all(path.parent().expect("parent")).map_err(|e| e.to_string())?;
-    std::fs::write(&path, expected.render()).map_err(|e| format!("{}: {e}", path.display()))?;
-    println!("recorded {} cases into {}", cases.len() - failures.len(), path.display());
+    let mut failures = Vec::new();
+    let mut recorded = 0;
+    for chunk in cases.chunks(RECORD_CHUNK) {
+        let (jar, root_owned) = (jar.clone(), root.to_path_buf());
+        let results = parallel(chunk.to_vec(), args.jobs, move |case| run_tlc(&jar, &root_owned, case, context));
+        for (case, result) in chunk.iter().zip(results) {
+            match result {
+                Ok(outcome) => {
+                    expected.0.insert((case.id.clone(), context), outcome);
+                    recorded += 1;
+                }
+                Err(e) => failures.push(e),
+            }
+        }
+        write_expectations(&path, &expected)?;
+        println!("recorded {recorded}/{} cases into {}", cases.len(), path.display());
+    }
+    if cases.is_empty() && !expected.0.is_empty() {
+        // Nothing left to record: rewrite in the form the size calls for.
+        write_expectations(&path, &expected)?;
+    }
     if failures.is_empty() { Ok(()) } else { Err(failures.join("\n")) }
 }
 
@@ -198,15 +271,45 @@ fn verdict(want: &Outcome, got: &Outcome, unimplemented: bool) -> Verdict {
     Verdict::Mismatch(first_difference(want, got))
 }
 
-/// tlars on one case, in-process, on its own thread (fresh thread-local state, a stack as
-/// large as `-Xss`, and a timeout).
+/// tlars on one case, in a child process (`xtask conformance run-one`) that is killed after
+/// [`TIMEOUT`]. A process per case returns what the run allocated: SANY's object graph is
+/// `Rc` cycles that outlive the run, about 4 MB a case, and a timed-out run stops for good.
 fn run_tlars(root: &Path, case: &Case, context: Context) -> Result<(Outcome, bool), Verdict> {
     let dir = scratch_dir(root, "tlars", case, context).map_err(Verdict::Panic)?;
     let args = case.materialize(context, &dir).map_err(|e| Verdict::Panic(e.to_string()))?;
-    let keeps = context.keeps_state_space();
-    let exit_only = case.is_exit_only();
-    let (tx, rx) = mpsc::channel();
-    std::thread::Builder::new()
+    let exe = std::env::current_exe().map_err(|e| Verdict::Panic(e.to_string()))?;
+    let mut command = std::process::Command::new(exe);
+    command.args(["conformance", "run-one"]).arg(&dir).args(&args);
+    let (status, out) = match run_child(command) {
+        Ok(done) => done,
+        Err(ChildError::Timeout) => return Err(Verdict::Timeout),
+        Err(ChildError::Spawn(e)) => return Err(Verdict::Panic(e)),
+    };
+    let out = String::from_utf8_lossy(&out);
+    let (header, body) = out.split_once('\n').unwrap_or((&out, ""));
+    match header.split(' ').collect::<Vec<_>>().as_slice() {
+        ["exit", exit, unimplemented] => {
+            let exit = exit.parse().map_err(|_| Verdict::Panic(format!("run-one header {header:?}")))?;
+            let transcript = if case.is_exit_only() {
+                String::new()
+            } else {
+                transcript::normalize(body, &dir.display().to_string(), context.keeps_state_space())
+            };
+            Ok((Outcome { exit, transcript }, *unimplemented == "1"))
+        }
+        ["panic"] => Err(Verdict::Panic(body.to_string())),
+        // No header: the process died before it could write one (an abort, a signal).
+        _ => Err(Verdict::Panic(format!("run-one ended with {status} and no result"))),
+    }
+}
+
+/// `xtask conformance run-one <dir> <args>`: tlars once, in-process, on a thread with a stack
+/// as large as `-Xss`. Writes `exit <status> <unimplemented 0|1>` and then tlars's stdout, or
+/// `panic` and then the panic message, for [`run_tlars`] to read.
+pub(crate) fn run_one(dir: PathBuf, args: Vec<String>) -> Result<(), String> {
+    // A panic is a verdict here; the default hook would print it to stderr.
+    std::panic::set_hook(Box::new(|_| {}));
+    let result = std::thread::Builder::new()
         .stack_size(256 << 20)
         .spawn(move || {
             let out = Arc::new(Mutex::new(Vec::new()));
@@ -214,7 +317,7 @@ fn run_tlars(root: &Path, case: &Case, context: Context) -> Result<(Outcome, boo
             let inv = tlars_check::Invocation {
                 args,
                 system_properties: Vec::new(),
-                cwd: dir.clone(),
+                cwd: dir,
                 stdout: Box::new(SharedBuf(out.clone())),
                 stderr: Box::new(std::io::sink()),
                 // Hermetic: `System.in` at end of file, so a paused run resumes at once.
@@ -223,21 +326,21 @@ fn run_tlars(root: &Path, case: &Case, context: Context) -> Result<(Outcome, boo
                 unimplemented: Some(flag.clone()),
             };
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tlars_check::run(inv)));
-            let text = String::from_utf8_lossy(&out.lock().expect("lock")).into_owned();
-            let unimplemented = flag.load(std::sync::atomic::Ordering::Relaxed);
-            let _ = tx.send(match result {
-                Ok(status) => Ok((
-                    Outcome {
-                        exit: status as i32,
-                        transcript: if exit_only { String::new() } else { transcript::normalize(&text, &dir.display().to_string(), keeps) },
-                    },
-                    unimplemented,
-                )),
-                Err(p) => Err(Verdict::Panic(panic_message(&p))),
-            });
+            let text = std::mem::take(&mut *out.lock().expect("lock"));
+            match result {
+                Ok(status) => {
+                    let unimplemented = u8::from(flag.load(std::sync::atomic::Ordering::Relaxed));
+                    let mut reply = format!("exit {} {unimplemented}\n", status as i32).into_bytes();
+                    reply.extend_from_slice(&text);
+                    reply
+                }
+                Err(p) => format!("panic\n{}", panic_message(&p)).into_bytes(),
+            }
         })
-        .map_err(|e| Verdict::Panic(e.to_string()))?;
-    rx.recv_timeout(TIMEOUT).unwrap_or(Err(Verdict::Timeout))
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "run-one thread".to_string())?;
+    std::io::stdout().write_all(&result).map_err(|e| e.to_string())
 }
 
 struct SharedBuf(Arc<Mutex<Vec<u8>>>);
@@ -267,8 +370,9 @@ fn first_difference(expected: &Outcome, actual: &Outcome) -> String {
 
 pub(crate) fn run(root: &Path, args: &Args) -> Result<(), String> {
     let path = expected_path(root, args);
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}; run `xtask conformance record` first", path.display()))?;
-    let expected = Arc::new(Expectations::parse(&text));
+    let expected = Arc::new(
+        read_expectations(&path)?.ok_or_else(|| format!("{}: no expectations; run `xtask conformance record` first", path.display()))?,
+    );
     let (deferred, cases): (Vec<Case>, Vec<Case>) = selected(args)?
         .into_iter()
         .filter(|c| expected.0.contains_key(&(c.id.clone(), args.context)))
@@ -277,8 +381,6 @@ pub(crate) fn run(root: &Path, args: &Args) -> Result<(), String> {
     for c in &deferred {
         *later.entry(c.deferred_to().expect("deferred")).or_default() += 1;
     }
-    // Panics are verdicts here; the default hook would print each one.
-    std::panic::set_hook(Box::new(|_| {}));
     let context = args.context;
     let root_owned = root.to_path_buf();
     let exp = expected.clone();
@@ -290,7 +392,6 @@ pub(crate) fn run(root: &Path, args: &Args) -> Result<(), String> {
             Err(v) => v,
         }
     });
-    let _ = std::panic::take_hook();
 
     let category = |id: &str| id.split('/').nth(2).unwrap_or("?").to_string();
     let mut by_category: BTreeMap<String, (usize, usize)> = BTreeMap::new();
@@ -372,4 +473,41 @@ pub(crate) fn run(root: &Path, args: &Args) -> Result<(), String> {
         println!("{msg}");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn expectations(cases: usize, line: &str) -> Expectations {
+        let mut e = Expectations::default();
+        for i in 0..cases {
+            e.0.insert((format!("tlc/x/{i}"), Context::Assume), Outcome { exit: 10, transcript: format!("{line} {i}") });
+        }
+        e
+    }
+
+    #[test]
+    fn large_expectations_are_compressed_and_read_back() {
+        let dir = std::env::temp_dir().join(format!("xtask-expectations-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join("s-assume.txt");
+        let small = expectations(3, "2105:1 small");
+        write_expectations(&path, &small).expect("write");
+        assert!(path.exists() && !compressed_path(&path).exists());
+        assert_eq!(read_expectations(&path).expect("read").expect("some").0, small.0);
+
+        let large = expectations(PLAIN_LIMIT / 100 + 1, &"2105:1 large ".repeat(8));
+        write_expectations(&path, &large).expect("write");
+        assert!(!path.exists() && compressed_path(&path).exists());
+        let first = std::fs::read(compressed_path(&path)).expect("bytes");
+        assert!(first.len() < PLAIN_LIMIT / 10);
+        assert_eq!(read_expectations(&path).expect("read").expect("some").0, large.0);
+        write_expectations(&path, &large).expect("write");
+        assert_eq!(std::fs::read(compressed_path(&path)).expect("bytes"), first, "the same expectations give the same bytes");
+
+        write_expectations(&path, &small).expect("write");
+        assert!(path.exists() && !compressed_path(&path).exists());
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
 }
