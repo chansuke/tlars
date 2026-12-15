@@ -586,7 +586,6 @@ impl<'t> Ev<'t> {
                         cm: crate::cost::CmCell::of(self.cm),
                     })));
                 }
-                let is_norm = in_val.is_normalized();
                 let mut elems = in_val.elements(self, EnumOrder::Native)?.expect("a Reducible value enumerates");
                 let mut vals = crate::value::ValueVec::new(self);
                 while let Some(elem) = elems.next(self)? {
@@ -615,6 +614,10 @@ impl<'t> Ev<'t> {
                         vals.push(elem)?;
                     }
                 }
+                // `inVal.isNormalized()` is read after the loop, and enumerating a SetEnum
+                // normalises it, so a literal `S` gives a normalised result
+                // (`Tool.java` `OPCODE_sso`).
+                let is_norm = in_val.is_normalized();
                 Ok(self.set_source(expr, Value::set_enum_of(vals.into_vec(), is_norm).with_cm(self.cm)))
             }
             // `{e : x \in S}`: always eager, and the result keeps the order the body
