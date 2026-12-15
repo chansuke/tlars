@@ -55,9 +55,12 @@ pub(crate) fn make_fcn(_ev: &mut Ev<'_>, a: &[Value]) -> EvalResult<Value> {
 
 /// `f1 @@ f2`: f1's pairs, then f2's pairs whose key f1 lacks, left unnormalised in that
 /// order (`TLC.java` `CombineFcn`).
+/// Both arguments become function records before either is checked, so an error in turning
+/// the second one into a record comes before the first one's argument error.
 pub(crate) fn combine_fcn(ev: &mut Ev<'_>, a: &[Value]) -> EvalResult<Value> {
-    let first = pairs_of(ev, &a[0], "first")?;
-    let second = pairs_of(ev, &a[1], "second")?;
+    let (fcn1, fcn2) = (a[0].to_fcn_rcd(ev)?, a[1].to_fcn_rcd(ev)?);
+    let first = pairs_of(ev, &a[0], fcn1, "first")?;
+    let second = pairs_of(ev, &a[1], fcn2, "second")?;
     let mut domain: Vec<Value> = Vec::new();
     let mut values: Vec<Value> = Vec::new();
     for (k, v) in first {
@@ -82,9 +85,15 @@ pub(crate) fn combine_fcn(ev: &mut Ev<'_>, a: &[Value]) -> EvalResult<Value> {
     Ok(Value::FcnRcd(Value::fcn_rcd_arc(domain, values, false)))
 }
 
-/// One argument of `@@` as `(key, value)` pairs in the order its snapshot holds them.
-fn pairs_of(ev: &mut Ev<'_>, f: &Value, which: &str) -> EvalResult<Vec<(Value, Value)>> {
-    let Some(fcn) = f.to_fcn_rcd(ev)? else {
+/// One argument `f` of `@@`, already turned into `fcn`, as `(key, value)` pairs in the order
+/// its snapshot holds them.
+fn pairs_of(
+    ev: &mut Ev<'_>,
+    f: &Value,
+    fcn: Option<std::sync::Arc<crate::value::FcnRcdValue>>,
+    which: &str,
+) -> EvalResult<Vec<(Value, Value)>> {
+    let Some(fcn) = fcn else {
         let shown = f.ppr(ev)?;
         return Err(super::eval_exception(ev, Ec::TLC_MODULE_ARGUMENT_ERROR, &[which, "@@", "function", &shown]));
     };
