@@ -381,7 +381,9 @@ fn fcn_rcd_string(ev: &mut Ev<'_>, f: &Arc<FcnRcdValue>, swallow: bool) -> EvalR
         if i > 0 {
             out.push_str(" @@ ");
         }
-        out.push_str(&d.to_tlc_string(ev)?);
+        // The key prints with the caller's `swallow`, as the value does
+        // (`FcnRcdValue.java:991-1003`).
+        out.push_str(&d.to_string_impl(ev, swallow)?);
         out.push_str(" :> ");
         out.push_str(&v.to_string_impl(ev, swallow)?);
     }
