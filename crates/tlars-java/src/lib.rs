@@ -54,6 +54,15 @@ pub use random::JavaRandom;
 pub use random_generator::{RandomGenerator, next_prime};
 pub use zip::{GzipError, crc32, gunzip, gzip};
 
+/// `Object.toString()` of an object whose class does not override it: `class@hash` with the
+/// identity hash in hex. The JVM's identity hash differs from run to run, so TLC's text does
+/// too; tlars prints a fixed one made from the class name, always eight hex digits (a
+/// positive 31-bit number with the top nibble set), which the conformance harness masks.
+pub fn object_to_string(class: &str) -> String {
+    let hash = (string_hash_code(class) as u32 & 0x7fff_ffff) | 0x1000_0000;
+    format!("{class}@{hash:x}")
+}
+
 /// `java.lang.String.hashCode()`: `s[0]*31^(n-1) + ...` over UTF-16 code units, with `int`
 /// wrapping arithmetic.
 pub fn string_hash_code(s: &str) -> i32 {

@@ -252,9 +252,13 @@ pub(crate) fn wrap_method(ev: &Ev<'_>, module: &str, tla_name: &str, e: EvalErro
 }
 
 /// `MethodValue.eval(args)`: the arguments are cast to the method's parameter types first.
+/// When several arguments fail the cast, TLC reports the last one: the recorded cases with two
+/// ill-typed arguments (`Integers.Minus`, `Times`, `DotDot`) all name the second. That order
+/// comes from the spreader handle the JVM builds (`MethodValue.java:65`), not from TLC's
+/// source, so it is taken from those recordings.
 pub(crate) fn apply(ev: &mut Ev<'_>, id: NativeId, args: &[Value]) -> EvalResult<Value> {
     let op = id.op();
-    for (arg, param) in args.iter().zip(op.params) {
+    for (arg, param) in args.iter().zip(op.params).rev() {
         if let Some(to) = param.mismatch(arg) {
             // `MethodHandle.invoke`'s own `asType` cast, whose message is shorter than the
             // `ClassCastException` of a cast written in Java.

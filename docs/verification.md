@@ -7,7 +7,7 @@ CI runs `scripts/verify check` and `scripts/verify conformance`.
 | Mode | Steps |
 |---|---|
 | `check` (default) | `cargo fmt --check`, clippy with `-D warnings`, `scripts/check-escape-hatches.sh` on the added lines, `xtask gen-fidelity --check` and `xtask jj2rs emit --check`, `cargo test --profile ci` |
-| `conformance` | `tools/conf-all.sh --check`: the ten corpus targets against their `*.passing` lists |
+| `conformance` | `tools/conf-all.sh --check`: the fifteen corpus targets against their `*.passing` lists |
 | `full` | `check`, `conformance`, `nix build`, and every golden recorded again from the pinned TLC, which must leave `crates/*/tests/golden` unchanged |
 | `bench` | `xtask bench run --engine tlars`; compare with `bench/baselines/` by `xtask bench compare` |
 

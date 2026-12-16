@@ -151,13 +151,29 @@ fn scratch_dir(root: &Path, engine: &str, case: &Case, context: Context) -> Resu
 
 enum ChildError {
     Timeout,
+    /// The resident set passed the limit, in bytes.
+    Memory(u64),
     Spawn(String),
 }
 
-/// Runs `command` with its stdout captured and stderr discarded, killed after [`TIMEOUT`].
-/// The stdout reaches end of file when the child exits, so waiting on the reader is waiting
-/// on the child without polling.
-fn run_child(mut command: std::process::Command) -> Result<(std::process::ExitStatus, Vec<u8>), ChildError> {
+/// The resident set a tlars child may reach before it is stopped. TLC records with `-Xmx1g`;
+/// a case that needs far more in tlars would take the machine down with it in a parallel run.
+const TLARS_RSS_LIMIT: u64 = 4 << 30;
+
+/// How often [`run_child`] reads the child's resident set.
+const RSS_POLL: Duration = Duration::from_millis(100);
+
+/// `VmRSS` of process `pid` in bytes, from `/proc`; `None` once it has exited.
+fn resident_bytes(pid: u32) -> Option<u64> {
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    let kb = status.lines().find_map(|l| l.strip_prefix("VmRSS:"))?.trim().trim_end_matches("kB").trim();
+    kb.parse::<u64>().ok().map(|kb| kb * 1024)
+}
+
+/// Runs `command` with its stdout captured and stderr discarded, killed after [`TIMEOUT`] or
+/// once its resident set passes `rss_limit`. The stdout reaches end of file when the child
+/// exits, so the wait ends as soon as the child does; the limit is checked every [`RSS_POLL`].
+fn run_child(mut command: std::process::Command, rss_limit: Option<u64>) -> Result<(std::process::ExitStatus, Vec<u8>), ChildError> {
     let mut child = command
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
@@ -170,14 +186,24 @@ fn run_child(mut command: std::process::Command) -> Result<(std::process::ExitSt
         let _ = stdout.read_to_end(&mut buf);
         let _ = tx.send(buf);
     });
-    match rx.recv_timeout(TIMEOUT) {
-        Ok(out) => child.wait().map(|s| (s, out)).map_err(|e| ChildError::Spawn(e.to_string())),
-        Err(_) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            Err(ChildError::Timeout)
+    let deadline = std::time::Instant::now() + TIMEOUT;
+    let stop = loop {
+        let wait = deadline.saturating_duration_since(std::time::Instant::now()).min(RSS_POLL);
+        match rx.recv_timeout(wait) {
+            Ok(out) => return child.wait().map(|s| (s, out)).map_err(|e| ChildError::Spawn(e.to_string())),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(ChildError::Spawn("the stdout reader stopped".into())),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
-    }
+        if let Some(rss) = rss_limit.and_then(|limit| resident_bytes(child.id()).filter(|&rss| rss > limit)) {
+            break ChildError::Memory(rss);
+        }
+        if std::time::Instant::now() >= deadline {
+            break ChildError::Timeout;
+        }
+    };
+    let _ = child.kill();
+    let _ = child.wait();
+    Err(stop)
 }
 
 /// TLC on one case: the JVM `hosts.ts` runs, killed after [`TIMEOUT`].
@@ -187,9 +213,11 @@ fn run_tlc(jar: &str, root: &Path, case: &Case, context: Context) -> Result<Outc
     let jvm: Vec<String> = TLC_JVM_ARGS.iter().map(|a| if *a == "-Xss2m" { case.stack() } else { a.to_string() }).collect();
     let mut command = std::process::Command::new("java");
     command.args(&jvm).args(["-cp", jar, "tlc2.TLC"]).args(&args).current_dir(&dir).env("LC_ALL", RECORDING_LOCALE);
-    let (status, out) = match run_child(command) {
+    // No limit of ours: `-Xmx1g` bounds the JVM, and running out of it is part of the outcome.
+    let (status, out) = match run_child(command, None) {
         Ok(done) => done,
         Err(ChildError::Timeout) => return Err(format!("{}: TLC timed out", case.id)),
+        Err(ChildError::Memory(rss)) => return Err(format!("{}: TLC reached {rss} bytes", case.id)),
         Err(ChildError::Spawn(e)) => return Err(format!("java: {e}")),
     };
     let out = String::from_utf8_lossy(&out).into_owned();
@@ -246,6 +274,17 @@ enum Verdict {
     Unimplemented(String),
     Panic(String),
     Timeout,
+    /// Stopped at [`TLARS_RSS_LIMIT`]; the resident set it had reached, in bytes.
+    Memory(u64),
+}
+
+/// TLC stopped with `SYSTEM_OUT_OF_MEMORY` (1001, exit 255): where the `-Xmx1g` heap of
+/// the recording runs out depends on the JVM's allocations, not on TLC's evaluation, so
+/// tlars has nothing to agree with. A run that needs an array longer than the JVM allows
+/// fails the same way at any heap size and is compared (`Requested array size exceeds VM
+/// limit`), but only when a Java override reports it: at the top level it is 1001 as well.
+fn tlc_ran_out_of_heap(want: &Outcome) -> bool {
+    want.exit == 255 && want.transcript.lines().any(|l| l.starts_with("1001:"))
 }
 
 /// What a `todo!` panic says. A panic message cannot come from the spec under test, so
@@ -272,7 +311,7 @@ fn verdict(want: &Outcome, got: &Outcome, unimplemented: bool) -> Verdict {
 }
 
 /// tlars on one case, in a child process (`xtask conformance run-one`) that is killed after
-/// [`TIMEOUT`]. A process per case returns what the run allocated: SANY's object graph is
+/// [`TIMEOUT`] or at [`TLARS_RSS_LIMIT`]. A process per case returns what the run allocated: SANY's object graph is
 /// `Rc` cycles that outlive the run, about 4 MB a case, and a timed-out run stops for good.
 fn run_tlars(root: &Path, case: &Case, context: Context) -> Result<(Outcome, bool), Verdict> {
     let dir = scratch_dir(root, "tlars", case, context).map_err(Verdict::Panic)?;
@@ -280,9 +319,10 @@ fn run_tlars(root: &Path, case: &Case, context: Context) -> Result<(Outcome, boo
     let exe = std::env::current_exe().map_err(|e| Verdict::Panic(e.to_string()))?;
     let mut command = std::process::Command::new(exe);
     command.args(["conformance", "run-one"]).arg(&dir).args(&args);
-    let (status, out) = match run_child(command) {
+    let (status, out) = match run_child(command, Some(TLARS_RSS_LIMIT)) {
         Ok(done) => done,
         Err(ChildError::Timeout) => return Err(Verdict::Timeout),
+        Err(ChildError::Memory(rss)) => return Err(Verdict::Memory(rss)),
         Err(ChildError::Spawn(e)) => return Err(Verdict::Panic(e)),
     };
     let out = String::from_utf8_lossy(&out);
@@ -377,6 +417,8 @@ pub(crate) fn run(root: &Path, args: &Args) -> Result<(), String> {
         .into_iter()
         .filter(|c| expected.0.contains_key(&(c.id.clone(), args.context)))
         .partition(|c| c.deferred_to().is_some());
+    let (out_of_heap, cases): (Vec<Case>, Vec<Case>) =
+        cases.into_iter().partition(|c| tlc_ran_out_of_heap(&expected.0[&(c.id.clone(), args.context)]));
     let mut later: BTreeMap<&str, usize> = BTreeMap::new();
     for c in &deferred {
         *later.entry(c.deferred_to().expect("deferred")).or_default() += 1;
@@ -426,6 +468,10 @@ pub(crate) fn run(root: &Path, args: &Args) -> Result<(), String> {
                 real += 1;
                 report.push_str(&format!("REAL {} timeout\n", case.id));
             }
+            Verdict::Memory(rss) => {
+                real += 1;
+                report.push_str(&format!("REAL {} memory: stopped at {} MB\n", case.id, rss >> 20));
+            }
         }
     }
     let total: usize = by_category.values().map(|v| v.1).sum();
@@ -440,6 +486,9 @@ pub(crate) fn run(root: &Path, args: &Args) -> Result<(), String> {
     );
     if !later.is_empty() {
         println!("  not run (later milestones): {}", later.iter().map(|(m, n)| format!("{m} {n}")).collect::<Vec<_>>().join(", "));
+    }
+    if !out_of_heap.is_empty() {
+        println!("  not run (TLC ran out of its -Xmx1g heap): {}", out_of_heap.len());
     }
     for (m, n) in panics.iter().rev().take(5) {
         println!("  {n:>4} panics: {m}");
@@ -485,6 +534,21 @@ mod tests {
             e.0.insert((format!("tlc/x/{i}"), Context::Assume), Outcome { exit: 10, transcript: format!("{line} {i}") });
         }
         e
+    }
+
+    #[test]
+    fn a_child_past_the_memory_limit_is_stopped() {
+        // `tail` keeps the last line in memory, and `/dev/zero` is one line that never ends.
+        let mut command = std::process::Command::new("tail");
+        command.args(["-n", "1", "/dev/zero"]);
+        let started = std::time::Instant::now();
+        match run_child(command, Some(64 << 20)) {
+            Err(ChildError::Memory(rss)) => assert!(rss > 64 << 20, "{rss}"),
+            Err(ChildError::Timeout) => panic!("timed out instead of stopping at the limit"),
+            Err(ChildError::Spawn(e)) => panic!("{e}"),
+            Ok((status, _)) => panic!("finished with {status}"),
+        }
+        assert!(started.elapsed() < TIMEOUT / 2);
     }
 
     #[test]

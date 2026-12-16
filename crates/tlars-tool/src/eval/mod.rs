@@ -1118,6 +1118,8 @@ impl<'t> Ev<'t> {
                 Err(e) if matches!(e.kind, crate::error::EvalErrorKind::StackOverflow) => {
                     return self.out.error(Ec::SYSTEM_STACK_OVERFLOW, &[&e.message]);
                 }
+                // Likewise an `Error` (`TLC.java:1430-1433`).
+                Err(e) if e.is_out_of_memory() => return self.out.error(Ec::SYSTEM_OUT_OF_MEMORY, &[]),
                 Err(e) => return self.out.error(Ec::TLC_ASSUMPTION_EVALUATION_ERROR, &[&loc, &e.message]),
             }
         }

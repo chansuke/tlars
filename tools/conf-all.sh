@@ -9,7 +9,7 @@ status=0
 for target in "expressions assume" "expressions init" "expressions next" "expressions invariant" \
               "standard assume" "standard init" "standard next" "standard invariant" \
               "standard model" "checker model" "temporal model" "expressions property" \
-              "cli model" "generated model"; do
+              "cli model" "generated model" "generated assume"; do
   suite=${target% *}
   context=${target#* }
   printf '%-22s ' "$target"
