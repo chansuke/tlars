@@ -332,6 +332,26 @@ impl<'t> Ev<'t> {
             }
         }
         let Some(builtin) = builtin else { unreachable!("resolved above") };
+        self.eval_builtin(expr, builtin, args, bound, c, s0, s1, control)
+    }
+
+    /// The built-in operators of `Tool.evalApplImpl`. Every application resolves its
+    /// operator in `eval_appl`, so this match, whose arms need a large stack frame, stays out
+    /// of it.
+    #[inline(never)]
+    #[expect(clippy::too_many_arguments, reason = "the parameters of TLC's Tool.evalAppl*, plus the resolved operator")]
+    fn eval_builtin(
+        &mut self,
+        expr: ExprId,
+        builtin: Builtin,
+        args: &[ExprOrOpArg],
+        bound: Option<&BoundSymbols>,
+        c: &Ctx,
+        s0: StateRef<'_>,
+        s1: StateRef<'_>,
+        control: EvalControl,
+    ) -> EvalResult<Value> {
+        let graph = &self.tool().graph;
         let text = |ev: &Ev<'_>, e: ExprId| ev.tool().graph.expr_tlc_text(e);
         let arg = |i: usize| args[i].expect_expr();
         let not_boolean = |ev: &mut Ev<'_>, reason: String, at: ExprId| -> EvalError {
