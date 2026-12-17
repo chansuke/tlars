@@ -18,6 +18,9 @@ struct Cell {
     name: CellName,
     binding: Binding,
     next: Ctx,
+    /// Whether this cell or one after it is named by a definition. Few contexts bind one (a
+    /// LET does), so a lookup of a definition in any other context skips the walk.
+    binds_def: bool,
 }
 
 enum CellName {
@@ -65,12 +68,20 @@ impl Ctx {
     pub const EMPTY: Ctx = Ctx(None);
 
     pub(crate) fn cons(&self, name: SymbolRef, binding: Binding) -> Ctx {
-        Ctx(Some(Arc::new(Cell { name: CellName::Sym(name), binding, next: self.clone() })))
+        Ctx(Some(Arc::new(Cell {
+            name: CellName::Sym(name),
+            binding,
+            next: self.clone(),
+            binds_def: matches!(name, SymbolRef::OpDef(_)) || self.binds_def(),
+        })))
+    }
+    fn binds_def(&self) -> bool {
+        self.0.as_ref().is_some_and(|cell| cell.binds_def)
     }
     /// `c.cons(EXCEPT_AT, atVal)`; an inner EXCEPT shadows an outer one, as the chain does.
     pub(crate) fn cons_except_at(&self, value: Value) -> Ctx {
         let binding = Binding::ExceptAt(value);
-        Ctx(Some(Arc::new(Cell { name: CellName::ExceptAt, binding, next: self.clone() })))
+        Ctx(Some(Arc::new(Cell { name: CellName::ExceptAt, binding, next: self.clone(), binds_def: self.binds_def() })))
     }
     /// `c.lookup(EXCEPT_AT)`.
     pub(crate) fn except_at(&self) -> Option<&Value> {
@@ -85,7 +96,12 @@ impl Ctx {
     }
     /// `Context.branch(c)`: a nameless cell that `lookup(var, true)` stops at.
     pub(crate) fn branch(&self) -> Ctx {
-        Ctx(Some(Arc::new(Cell { name: CellName::Branch, binding: Binding::Value(Value::Undef), next: self.clone() })))
+        Ctx(Some(Arc::new(Cell {
+            name: CellName::Branch,
+            binding: Binding::Value(Value::Undef),
+            next: self.clone(),
+            binds_def: self.binds_def(),
+        })))
     }
     /// `Context.isDeepEmpty()` (`Context.java:216-221`): the empty context, or the single
     /// `BaseBranch` cell. Java tests identity against `BaseBranch`, which is the one instance
@@ -119,6 +135,9 @@ impl Ctx {
     }
     /// `Context.lookup(var, cutoff)`: with `cutoff`, the search stops at a branch cell.
     pub(crate) fn lookup_cutoff(&self, name: SymbolRef, cutoff: bool) -> Option<&Binding> {
+        if matches!(name, SymbolRef::OpDef(_)) && !self.binds_def() {
+            return None;
+        }
         let mut cur = self.0.as_deref();
         while let Some(cell) = cur {
             match cell.name {
@@ -211,4 +230,27 @@ pub(crate) struct OpLambda {
     pub(crate) params: Box<[ParamId]>,
     pub(crate) body: ExprId,
     pub(crate) ctx: Ctx,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Binding, Ctx};
+    use crate::value::Value;
+    use tlars_sany::graph::{OpDefId, ParamId, SymbolRef};
+
+    #[test]
+    fn a_definition_is_found_under_later_cells() {
+        let def = SymbolRef::OpDef(OpDefId::from_index(3));
+        let param = SymbolRef::Param(ParamId::from_index(0));
+        let c = Ctx::EMPTY
+            .cons(def, Binding::Value(Value::Int(1)))
+            .branch()
+            .cons_except_at(Value::Int(2))
+            .cons(param, Binding::Value(Value::Int(3)));
+        assert!(matches!(c.lookup(def), Some(Binding::Value(Value::Int(1)))));
+        assert!(matches!(c.lookup(param), Some(Binding::Value(Value::Int(3)))));
+        assert!(c.lookup(SymbolRef::OpDef(OpDefId::from_index(4))).is_none());
+        assert!(c.lookup_cutoff(def, true).is_none());
+        assert!(Ctx::EMPTY.cons(param, Binding::Value(Value::Int(3))).lookup(def).is_none());
+    }
 }
