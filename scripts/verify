@@ -100,7 +100,14 @@ full)
   check_steps
   conformance_steps
   step nix-build nix build .#default --no-link
-  step goldens bash -c 'for s in cli fingerprint parse semantic spec value_stream; do tools/golden/${s}_golden.sh || exit 1; done; git diff --exit-code -- "crates/*/tests/golden"'
+  # A pathspec with a wildcard matches whole paths, so it names the files inside the
+  # directories; the step stops if it names none, as the bare directory pattern once did.
+  step goldens bash -c 'goldens="crates/*/tests/golden/*"
+    if [ -z "$(git ls-files -- "$goldens")" ]; then echo "no tracked file matches $goldens"; exit 1; fi
+    for s in cli fingerprint parse semantic spec value_stream; do tools/golden/${s}_golden.sh || exit 1; done
+    new=$(git ls-files --others --exclude-standard -- "$goldens")
+    if [ -n "$new" ]; then echo "untracked golden files:"; echo "$new"; exit 1; fi
+    git diff --exit-code -- "$goldens"'
   ;;
 bench) step bench cargo run --locked --release -q -p xtask -- bench run --engine tlars ;;
 esac

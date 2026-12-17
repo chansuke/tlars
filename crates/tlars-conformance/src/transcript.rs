@@ -20,8 +20,11 @@ static BUILD_VERSION: LazyLock<Regex> = LazyLock::new(|| {
 static DURATION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?-u:\b)(in) ([0-9]+h )?([0-9]+min )?[0-9]+(s|ms)(?-u:\b)").expect("regex"));
 static OBJECT_IDENTITY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\b)([0-9A-Za-z_.$]+)@[0-9a-f]{5,8}(?-u:\b)").expect("regex"));
-static GENERATED_NAME: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?-u:\b)(__DebuggerExpr__|__DebuggerModule__|_PossibleModule_|neg_prop_)[0-9]+").expect("regex"));
+/// Names TLC generates with a counter or the millisecond they were built at, such as
+/// `_PossibleAC_<property>_<millis>` for the definitions of the _POSSIBLE module.
+static GENERATED_NAME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?-u:\b)(__DebuggerExpr__|__DebuggerModule__|_PossibleModule_|_PossibleAC_[0-9A-Za-z_]*_|neg_prop_)[0-9]+").expect("regex")
+});
 static INSTALL_FIELD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"install \|->\s+"[^"]*""#).expect("regex"));
 
 const VOLATILE_CODES: &[u32] = &[2185, 2186, 2187, 2188, 2189, 2200, 2219, 2220, 2262, 2271, 2401];
@@ -118,5 +121,11 @@ mod tests {
     fn nested_and_inline_markers() {
         let raw = "@!@!@STARTMSG 1000:1 @!@!@ outer @!@!@STARTMSG 2179:0 @!@!@inner\n@!@!@ENDMSG 2179 @!@!@\n@!@!@ENDMSG 1000 @!@!@\n";
         assert_eq!(normalize(raw, "/d", false), "1000:1  outer\n2179:0 inner");
+    }
+
+    #[test]
+    fn possible_definitions_lose_their_build_millisecond() {
+        let raw = "@!@!@STARTMSG 2190:0 @!@!@\n[ name |-> \"_PossibleAC_P_1795322664410\", module |-> \"_PossibleModule_17\" ]\n@!@!@ENDMSG 2190 @!@!@\n";
+        assert_eq!(normalize(raw, "/d", true), "2190:0 [ name |-> \"_PossibleAC_P_<id>\", module |-> \"_PossibleModule_<id>\" ]");
     }
 }
