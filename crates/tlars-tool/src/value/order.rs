@@ -1025,6 +1025,12 @@ pub(crate) fn record_normalized<'a>(ev: &mut Ev<'_>, r: &'a RecordValue) -> Eval
     if r.norm.get().is_some() {
         return Ok(r.snapshot());
     }
+    // Names already in strictly increasing token order are what both sorts leave as they
+    // are, with no duplicate to report, so nothing is copied.
+    if r.names.windows(2).all(|w| w[0].tok() < w[1].tok()) {
+        let _ = r.norm.set(None);
+        return Ok(r.snapshot());
+    }
     let mut names = r.names.to_vec();
     let mut values = r.values.to_vec();
     let duplicate = |ev: &mut Ev<'_>, name: Atom| {
