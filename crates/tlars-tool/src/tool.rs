@@ -172,6 +172,9 @@ pub struct Tool {
     pub(crate) symmetry_keeps_shapes: bool,
     pub(crate) temporal: Temporal,
     pub(crate) fp64: Fp64,
+    /// What fingerprinting each string adds, by token, for the strings interned when the
+    /// first one was fingerprinted. A string interned later is encoded again each time.
+    pub(crate) string_extensions: std::sync::OnceLock<Box<[crate::fp64::Extension]>>,
     pub(crate) globals: TlcGlobals,
     pub(crate) tlc_caches: TlcCaches,
     /// `ModelValue.mvs`, in creation order (cfg first).

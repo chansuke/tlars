@@ -139,16 +139,29 @@ impl Value {
 /// `StringValue.fingerPrint`, which record field names reuse: the UTF-16 length, then the low
 /// byte of each unit.
 fn string_fp(ev: &Ev<'_>, fp: Fp, a: Atom) -> Fp {
-    let text = ev.tool().graph().interner().text(a);
-    let f = &ev.tool().fp64;
-    let fp = f.extend_byte(fp, ValueKind::String as u8);
-    // ASCII is one UTF-16 unit per byte, so the bytes are the units' low bytes.
-    if text.is_ascii() {
-        let fp = f.extend_i32(fp, text.len() as i32);
-        return text.bytes().fold(fp, |fp, b| f.extend_byte(fp, b));
-    }
-    let fp = f.extend_i32(fp, text.encode_utf16().count() as i32);
-    f.extend_str(fp, &text)
+    let tool = ev.tool();
+    let interner = tool.graph().interner();
+    let table = tool.string_extensions.get_or_init(|| {
+        (1..=interner.len())
+            .map(|tok| {
+                let a = interner.uid_to_atom(tok as i32).expect("a token below the interner's length");
+                string_extension(&tool.fp64, &interner.text(a))
+            })
+            .collect()
+    });
+    let e = match usize::try_from(a.tok() - 1).ok().and_then(|i| table.get(i)) {
+        Some(e) => *e,
+        None => string_extension(&tool.fp64, &interner.text(a)),
+    };
+    tool.fp64.extend_with(fp, e)
+}
+
+/// The bytes `StringValue.fingerPrint` extends with: the kind, the UTF-16 length, and the
+/// low byte of each unit.
+fn string_extension(f: &crate::fp64::Fp64, text: &str) -> crate::fp64::Extension {
+    let len = text.encode_utf16().count() as i32;
+    let bytes = std::iter::once(ValueKind::String as u8).chain(len.to_le_bytes()).chain(text.encode_utf16().map(|unit| unit as u8));
+    f.extension(bytes)
 }
 
 #[cfg(test)]
