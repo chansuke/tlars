@@ -75,6 +75,27 @@ impl Ctx {
             binds_def: matches!(name, SymbolRef::OpDef(_)) || self.binds_def(),
         })))
     }
+    /// Makes `slot` hold `base.cons(name, binding)`. A loop that binds a variable to each
+    /// element in turn keeps the context in `slot`, and when nothing else holds the cell the
+    /// last element made (no closure or thunk captured it), that cell is rebound in place
+    /// instead of allocating another.
+    pub(crate) fn recons(slot: &mut Ctx, base: &Ctx, name: SymbolRef, binding: Binding) {
+        if let Some(cell) = slot.0.as_mut().and_then(Arc::get_mut)
+            && matches!(cell.name, CellName::Sym(s) if s == name)
+            && cell.next.ptr_eq(base)
+        {
+            cell.binding = binding;
+            return;
+        }
+        *slot = base.cons(name, binding);
+    }
+    fn ptr_eq(&self, other: &Ctx) -> bool {
+        match (&self.0, &other.0) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        }
+    }
     fn binds_def(&self) -> bool {
         self.0.as_ref().is_some_and(|cell| cell.binds_def)
     }
@@ -252,5 +273,32 @@ mod tests {
         assert!(c.lookup(SymbolRef::OpDef(OpDefId::from_index(4))).is_none());
         assert!(c.lookup_cutoff(def, true).is_none());
         assert!(Ctx::EMPTY.cons(param, Binding::Value(Value::Int(3))).lookup(def).is_none());
+    }
+
+    #[test]
+    fn a_rebound_cell_never_changes_a_context_someone_holds() {
+        let x = SymbolRef::Param(ParamId::from_index(0));
+        let y = SymbolRef::Param(ParamId::from_index(1));
+        let base = Ctx::EMPTY.cons(y, Binding::Value(Value::Int(0)));
+        let mut slot = Ctx::EMPTY;
+        Ctx::recons(&mut slot, &base, x, Binding::Value(Value::Int(1)));
+        let first = slot.0.as_ref().map(std::sync::Arc::as_ptr);
+        // Nothing else holds the cell, so the next element reuses it.
+        Ctx::recons(&mut slot, &base, x, Binding::Value(Value::Int(2)));
+        assert_eq!(slot.0.as_ref().map(std::sync::Arc::as_ptr), first);
+        assert!(matches!(slot.lookup(x), Some(Binding::Value(Value::Int(2)))));
+        assert!(matches!(slot.lookup(y), Some(Binding::Value(Value::Int(0)))));
+        // A closure that captured the context keeps seeing its element.
+        let captured = slot.clone();
+        Ctx::recons(&mut slot, &base, x, Binding::Value(Value::Int(3)));
+        assert!(matches!(captured.lookup(x), Some(Binding::Value(Value::Int(2)))));
+        assert!(matches!(slot.lookup(x), Some(Binding::Value(Value::Int(3)))));
+        // Another base or another name gets a cell of its own.
+        let other = Ctx::EMPTY.cons(y, Binding::Value(Value::Int(9)));
+        Ctx::recons(&mut slot, &other, x, Binding::Value(Value::Int(4)));
+        assert!(matches!(slot.lookup(y), Some(Binding::Value(Value::Int(9)))));
+        Ctx::recons(&mut slot, &other, y, Binding::Value(Value::Int(5)));
+        assert!(matches!(slot.lookup(y), Some(Binding::Value(Value::Int(5)))));
+        assert!(slot.lookup(x).is_none());
     }
 }
