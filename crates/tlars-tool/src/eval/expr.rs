@@ -232,6 +232,38 @@ impl<'t> Ev<'t> {
         self.eval(body, &c1, s0, s1, control)
     }
 
+    /// `MethodValue.eval(tool, args, ..)` for a Java method that takes values: the arguments
+    /// left to right, then the method. Most such methods (`+`, `<`, `Len`) take one or two,
+    /// which stay on the stack.
+    fn apply_strict(
+        &mut self,
+        id: crate::modules::NativeId,
+        args: &[ExprOrOpArg],
+        c: &Ctx,
+        s0: StateRef<'_>,
+        s1: StateRef<'_>,
+        control: EvalControl,
+    ) -> EvalResult<Value> {
+        match *args {
+            [a] => {
+                let vals = [self.eval(a.expect_expr(), c, s0, s1, control)?];
+                crate::modules::apply(self, id, &vals)
+            }
+            [a, b] => {
+                let a = self.eval(a.expect_expr(), c, s0, s1, control)?;
+                let b = self.eval(b.expect_expr(), c, s0, s1, control)?;
+                crate::modules::apply(self, id, &[a, b])
+            }
+            _ => {
+                let mut vals = Vec::with_capacity(args.len());
+                for &a in args {
+                    vals.push(self.eval(a.expect_expr(), c, s0, s1, control)?);
+                }
+                crate::modules::apply(self, id, &vals)
+            }
+        }
+    }
+
     /// `Tool.evalApplImpl` (`Tool.java:1903-2870`) for the operators implemented so far.
     #[expect(clippy::too_many_arguments, reason = "the parameters of TLC's Tool.evalAppl*, plus the resolved operator")]
     fn eval_appl(
@@ -285,13 +317,7 @@ impl<'t> Ev<'t> {
                             // method to, which is the one this application names.
                             None => self.eval_pure(op, args, c, s0, s1, control),
                         },
-                        crate::modules::NativeImpl::Strict(_) => {
-                            let mut vals = Vec::with_capacity(args.len());
-                            for &a in args {
-                                vals.push(self.eval(a.expect_expr(), c, s0, s1, control)?);
-                            }
-                            crate::modules::apply(self, id, &vals)
-                        }
+                        crate::modules::NativeImpl::Strict(_) => self.apply_strict(id, args, c, s0, s1, control),
                     };
                 }
                 // `OpValue.eval(tool, args, ...)`: evaluate the arguments, then match a line.
@@ -1118,13 +1144,7 @@ impl<'t> Ev<'t> {
                         Some(v) => Ok(v),
                         None => self.eval_pure(op, args, c, s0, s1, control),
                     },
-                    crate::modules::NativeImpl::Strict(_) => {
-                        let mut vals = Vec::with_capacity(args.len());
-                        for &a in args {
-                            vals.push(self.eval(a.expect_expr(), c, s0, s1, control)?);
-                        }
-                        crate::modules::apply(self, id, &vals)
-                    }
+                    crate::modules::NativeImpl::Strict(_) => self.apply_strict(id, args, c, s0, s1, control),
                 }
             }
             Resolved::OpRcd(lines) | Resolved::Binding(Binding::OpRcd(lines)) => {
