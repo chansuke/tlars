@@ -51,8 +51,10 @@ impl Value {
                 }
                 Ok(fp)
             }
+            // The normalised elements are borrowed from the value, not from `ev`, so they are
+            // read in place.
             Value::SetEnum(set) => {
-                let elems = super::order::normalized(ev, set)?.to_vec();
+                let elems = super::order::normalized(ev, set)?;
                 let f = &ev.tool().fp64;
                 let mut fp = f.extend_byte(fp, ValueKind::SetEnum as u8);
                 fp = f.extend_i32(fp, elems.len() as i32);
@@ -63,7 +65,7 @@ impl Value {
             }
             // A tuple is a function with the keys `1..n`.
             Value::Tuple(t) => {
-                let elems = t.elems.clone();
+                let elems = &t.elems;
                 let f = &ev.tool().fp64;
                 let mut fp = f.extend_byte(fp, ValueKind::FcnRcd as u8);
                 fp = f.extend_i32(fp, elems.len() as i32);
@@ -78,11 +80,10 @@ impl Value {
             // A record is a function with STRING keys, in token order.
             Value::Record(r) => {
                 let (names, values) = super::order::record_normalized(ev, r)?;
-                let (names, values) = (names.to_vec(), values.to_vec());
                 let f = &ev.tool().fp64;
                 let mut fp = f.extend_byte(fp, ValueKind::FcnRcd as u8);
                 fp = f.extend_i32(fp, names.len() as i32);
-                for (name, value) in names.iter().zip(&values) {
+                for (name, value) in names.iter().zip(values) {
                     fp = string_fp(ev, fp, *name);
                     fp = value.fingerprint(ev, fp)?;
                 }
@@ -90,7 +91,6 @@ impl Value {
             }
             Value::FcnRcd(fcn) => {
                 let (domain, values) = fcn.normalize(ev)?;
-                let (domain, values) = (domain.map(<[Value]>::to_vec), values.to_vec());
                 let interval = fcn.interval();
                 let f = &ev.tool().fp64;
                 let mut fp = f.extend_byte(fp, ValueKind::FcnRcd as u8);
