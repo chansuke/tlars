@@ -18,9 +18,20 @@ struct Cell {
     name: CellName,
     binding: Binding,
     next: Ctx,
-    /// Whether this cell or one after it is named by a definition. Few contexts bind one (a
-    /// LET does), so a lookup of a definition in any other context skips the walk.
-    binds_def: bool,
+    /// The [`name_bit`]s of this cell and every one after it. Most definitions and
+    /// declarations looked up are bound in no context, and a missing bit says so without the
+    /// walk.
+    names: u64,
+}
+
+/// The bit of `Cell::names` a definition or a declaration sets. Two names may share one,
+/// which only costs a walk. A parameter has none: a lookup of one nearly always finds it.
+fn name_bit(name: SymbolRef) -> u64 {
+    match name {
+        SymbolRef::OpDef(d) => 1 << (d.index() % 64),
+        SymbolRef::Decl(d) => 1 << (63 - d.index() % 64),
+        SymbolRef::Param(_) | SymbolRef::Thm(_) | SymbolRef::Module(_) => 0,
+    }
 }
 
 enum CellName {
@@ -68,12 +79,7 @@ impl Ctx {
     pub const EMPTY: Ctx = Ctx(None);
 
     pub(crate) fn cons(&self, name: SymbolRef, binding: Binding) -> Ctx {
-        Ctx(Some(Arc::new(Cell {
-            name: CellName::Sym(name),
-            binding,
-            next: self.clone(),
-            binds_def: matches!(name, SymbolRef::OpDef(_)) || self.binds_def(),
-        })))
+        Ctx(Some(Arc::new(Cell { name: CellName::Sym(name), binding, next: self.clone(), names: self.names() | name_bit(name) })))
     }
     /// Makes `slot` hold `base.cons(name, binding)`. A loop that binds a variable to each
     /// element in turn keeps the context in `slot`, and when nothing else holds the cell the
@@ -96,13 +102,13 @@ impl Ctx {
             _ => false,
         }
     }
-    fn binds_def(&self) -> bool {
-        self.0.as_ref().is_some_and(|cell| cell.binds_def)
+    fn names(&self) -> u64 {
+        self.0.as_ref().map_or(0, |cell| cell.names)
     }
     /// `c.cons(EXCEPT_AT, atVal)`; an inner EXCEPT shadows an outer one, as the chain does.
     pub(crate) fn cons_except_at(&self, value: Value) -> Ctx {
         let binding = Binding::ExceptAt(value);
-        Ctx(Some(Arc::new(Cell { name: CellName::ExceptAt, binding, next: self.clone(), binds_def: self.binds_def() })))
+        Ctx(Some(Arc::new(Cell { name: CellName::ExceptAt, binding, next: self.clone(), names: self.names() })))
     }
     /// `c.lookup(EXCEPT_AT)`.
     pub(crate) fn except_at(&self) -> Option<&Value> {
@@ -117,12 +123,7 @@ impl Ctx {
     }
     /// `Context.branch(c)`: a nameless cell that `lookup(var, true)` stops at.
     pub(crate) fn branch(&self) -> Ctx {
-        Ctx(Some(Arc::new(Cell {
-            name: CellName::Branch,
-            binding: Binding::Value(Value::Undef),
-            next: self.clone(),
-            binds_def: self.binds_def(),
-        })))
+        Ctx(Some(Arc::new(Cell { name: CellName::Branch, binding: Binding::Value(Value::Undef), next: self.clone(), names: self.names() })))
     }
     /// `Context.isDeepEmpty()` (`Context.java:216-221`): the empty context, or the single
     /// `BaseBranch` cell. Java tests identity against `BaseBranch`, which is the one instance
@@ -156,7 +157,8 @@ impl Ctx {
     }
     /// `Context.lookup(var, cutoff)`: with `cutoff`, the search stops at a branch cell.
     pub(crate) fn lookup_cutoff(&self, name: SymbolRef, cutoff: bool) -> Option<&Binding> {
-        if matches!(name, SymbolRef::OpDef(_)) && !self.binds_def() {
+        let bit = name_bit(name);
+        if self.names() & bit != bit {
             return None;
         }
         let mut cur = self.0.as_deref();
@@ -257,7 +259,7 @@ pub(crate) struct OpLambda {
 mod tests {
     use super::{Binding, Ctx};
     use crate::value::Value;
-    use tlars_sany::graph::{OpDefId, ParamId, SymbolRef};
+    use tlars_sany::graph::{DeclId, OpDefId, ParamId, SymbolRef};
 
     #[test]
     fn a_definition_is_found_under_later_cells() {
@@ -273,6 +275,25 @@ mod tests {
         assert!(c.lookup(SymbolRef::OpDef(OpDefId::from_index(4))).is_none());
         assert!(c.lookup_cutoff(def, true).is_none());
         assert!(Ctx::EMPTY.cons(param, Binding::Value(Value::Int(3))).lookup(def).is_none());
+    }
+
+    #[test]
+    fn names_that_share_a_bit_are_still_told_apart() {
+        let def = |i| SymbolRef::OpDef(OpDefId::from_index(i));
+        let decl = |i| SymbolRef::Decl(DeclId::from_index(i));
+        // Definitions 3 and 67 and declaration 60 all set bit 3.
+        let c = Ctx::EMPTY
+            .cons(def(3), Binding::Value(Value::Int(1)))
+            .cons(decl(60), Binding::Value(Value::Int(2)))
+            .cons_except_at(Value::Int(0));
+        assert!(matches!(c.lookup(def(3)), Some(Binding::Value(Value::Int(1)))));
+        assert!(matches!(c.lookup(decl(60)), Some(Binding::Value(Value::Int(2)))));
+        assert!(c.lookup(def(67)).is_none());
+        assert!(c.lookup(decl(124)).is_none());
+        assert!(c.lookup(decl(0)).is_none());
+        // The bits of the cells before a branch still lead to a walk that stops there.
+        assert!(c.branch().lookup_cutoff(decl(60), true).is_none());
+        assert!(matches!(c.branch().lookup(decl(60)), Some(Binding::Value(Value::Int(2)))));
     }
 
     #[test]
