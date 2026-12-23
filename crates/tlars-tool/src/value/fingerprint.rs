@@ -51,8 +51,10 @@ impl Value {
                 }
                 Ok(fp)
             }
+            // The normalised elements are borrowed from the value, not from `ev`, so they are
+            // read in place.
             Value::SetEnum(set) => {
-                let elems = super::order::normalized(ev, set)?.to_vec();
+                let elems = super::order::normalized(ev, set)?;
                 let f = &ev.tool().fp64;
                 let mut fp = f.extend_byte(fp, ValueKind::SetEnum as u8);
                 fp = f.extend_i32(fp, elems.len() as i32);
@@ -63,7 +65,7 @@ impl Value {
             }
             // A tuple is a function with the keys `1..n`.
             Value::Tuple(t) => {
-                let elems = t.elems.clone();
+                let elems = &t.elems;
                 let f = &ev.tool().fp64;
                 let mut fp = f.extend_byte(fp, ValueKind::FcnRcd as u8);
                 fp = f.extend_i32(fp, elems.len() as i32);
@@ -78,11 +80,10 @@ impl Value {
             // A record is a function with STRING keys, in token order.
             Value::Record(r) => {
                 let (names, values) = super::order::record_normalized(ev, r)?;
-                let (names, values) = (names.to_vec(), values.to_vec());
                 let f = &ev.tool().fp64;
                 let mut fp = f.extend_byte(fp, ValueKind::FcnRcd as u8);
                 fp = f.extend_i32(fp, names.len() as i32);
-                for (name, value) in names.iter().zip(&values) {
+                for (name, value) in names.iter().zip(values) {
                     fp = string_fp(ev, fp, *name);
                     fp = value.fingerprint(ev, fp)?;
                 }
@@ -90,7 +91,6 @@ impl Value {
             }
             Value::FcnRcd(fcn) => {
                 let (domain, values) = fcn.normalize(ev)?;
-                let (domain, values) = (domain.map(<[Value]>::to_vec), values.to_vec());
                 let interval = fcn.interval();
                 let f = &ev.tool().fp64;
                 let mut fp = f.extend_byte(fp, ValueKind::FcnRcd as u8);
@@ -139,16 +139,29 @@ impl Value {
 /// `StringValue.fingerPrint`, which record field names reuse: the UTF-16 length, then the low
 /// byte of each unit.
 fn string_fp(ev: &Ev<'_>, fp: Fp, a: Atom) -> Fp {
-    let text = ev.tool().graph().interner().text(a);
-    let f = &ev.tool().fp64;
-    let fp = f.extend_byte(fp, ValueKind::String as u8);
-    // ASCII is one UTF-16 unit per byte, so the bytes are the units' low bytes.
-    if text.is_ascii() {
-        let fp = f.extend_i32(fp, text.len() as i32);
-        return text.bytes().fold(fp, |fp, b| f.extend_byte(fp, b));
-    }
-    let fp = f.extend_i32(fp, text.encode_utf16().count() as i32);
-    f.extend_str(fp, &text)
+    let tool = ev.tool();
+    let interner = tool.graph().interner();
+    let table = tool.string_extensions.get_or_init(|| {
+        (1..=interner.len())
+            .map(|tok| {
+                let a = interner.uid_to_atom(tok as i32).expect("a token below the interner's length");
+                string_extension(&tool.fp64, &interner.text(a))
+            })
+            .collect()
+    });
+    let e = match usize::try_from(a.tok() - 1).ok().and_then(|i| table.get(i)) {
+        Some(e) => *e,
+        None => string_extension(&tool.fp64, &interner.text(a)),
+    };
+    tool.fp64.extend_with(fp, e)
+}
+
+/// The bytes `StringValue.fingerPrint` extends with: the kind, the UTF-16 length, and the
+/// low byte of each unit.
+fn string_extension(f: &crate::fp64::Fp64, text: &str) -> crate::fp64::Extension {
+    let len = text.encode_utf16().count() as i32;
+    let bytes = std::iter::once(ValueKind::String as u8).chain(len.to_le_bytes()).chain(text.encode_utf16().map(|unit| unit as u8));
+    f.extension(bytes)
 }
 
 #[cfg(test)]

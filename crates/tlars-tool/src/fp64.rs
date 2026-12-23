@@ -54,6 +54,17 @@ pub(crate) struct Fp64 {
     irred_poly: u64,
     /// `ByteModTable_7`.
     byte_mod_table: Box<[u64; 256]>,
+    /// `skip_table[i][b]` is what byte `i` of a fingerprint becomes after eight bytes
+    /// ([`Fp64::skip`]).
+    skip_table: Box<[[u64; 256]; 8]>,
+}
+
+/// A byte string fingerprints are often extended with, kept as its length and what it adds
+/// to a zero fingerprint ([`Fp64::extension`]).
+#[derive(Clone, Copy)]
+pub(crate) struct Extension {
+    len: u32,
+    added: u64,
 }
 
 impl Fp64 {
@@ -78,7 +89,44 @@ impl Fp64 {
                 }
             }
         }
-        Fp64 { irred_poly, byte_mod_table }
+        let mut skip_table = Box::new([[0u64; 256]; 8]);
+        for (i, row) in skip_table.iter_mut().enumerate() {
+            for (b, slot) in row.iter_mut().enumerate() {
+                let mut x = (b as u64) << (8 * i);
+                for _ in 0..8 {
+                    x = (x >> 8) ^ byte_mod_table[x as u8 as usize];
+                }
+                *slot = x;
+            }
+        }
+        Fp64 { irred_poly, byte_mod_table, skip_table }
+    }
+
+    /// `fp` extended with `len` zero bytes. A byte step is `(fp >>> 8) ^ T7[fp ^ b]` and
+    /// `T7` is linear over XOR, so extending with bytes is this map of `fp`, XORed with what
+    /// the bytes add to a zero fingerprint. Eight steps at once are eight independent
+    /// lookups instead of eight dependent ones.
+    fn skip(&self, mut fp: u64, mut len: u32) -> u64 {
+        while len >= 8 {
+            let t = &self.skip_table;
+            fp = (0..8).fold(0, |acc, i| acc ^ t[i][(fp >> (8 * i)) as u8 as usize]);
+            len -= 8;
+        }
+        for _ in 0..len {
+            fp = (fp >> 8) ^ self.byte_mod_table[fp as u8 as usize];
+        }
+        fp
+    }
+
+    /// `bytes` as an [`Extension`], for [`Fp64::extend_with`].
+    pub(crate) fn extension(&self, bytes: impl IntoIterator<Item = u8>) -> Extension {
+        let (len, added) = bytes.into_iter().fold((0u32, Fp(0)), |(n, fp), b| (n + 1, self.extend_byte(fp, b)));
+        Extension { len, added: added.0 }
+    }
+
+    /// `fp` extended with the bytes of `e`, one by one.
+    pub(crate) fn extend_with(&self, fp: Fp, e: Extension) -> Fp {
+        Fp(self.skip(fp.0, e.len) ^ e.added)
     }
 
     /// `FP64.getIrredPoly()`, which `TLCGet("config").fingerprint` prints as a Java long.
@@ -108,6 +156,7 @@ impl Fp64 {
     }
 
     /// Only the low byte of each UTF-16 unit counts (`(int) c ^ (int) fp`, masked).
+    #[cfg(test)]
     pub(crate) fn extend_str(&self, fp: Fp, s: &str) -> Fp {
         s.encode_utf16().fold(fp, |fp, unit| self.extend_byte(fp, unit as u8))
     }
@@ -150,6 +199,21 @@ mod tests {
             assert_eq!(fp.raw(), expected, "{line}");
         }
         assert_eq!(POLY_COUNT, 131);
+    }
+
+    #[test]
+    fn an_extension_adds_the_same_as_its_bytes_one_by_one() {
+        for index in [0, 7, 130] {
+            let fp64 = Fp64::new(index);
+            for len in 0..40u8 {
+                let bytes: Vec<u8> = (0..len).map(|i| i.wrapping_mul(37) ^ 0xA5).collect();
+                let e = fp64.extension(bytes.iter().copied());
+                for start in [fp64.new_fp(), Fp(0), Fp(u64::MAX), Fp(0x0123_4567_89AB_CDEF)] {
+                    let one_by_one = bytes.iter().fold(start, |fp, &b| fp64.extend_byte(fp, b));
+                    assert_eq!(fp64.extend_with(start, e), one_by_one, "poly {index}, {len} bytes");
+                }
+            }
+        }
     }
 
     #[test]

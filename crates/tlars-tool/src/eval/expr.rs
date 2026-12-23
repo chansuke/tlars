@@ -232,6 +232,38 @@ impl<'t> Ev<'t> {
         self.eval(body, &c1, s0, s1, control)
     }
 
+    /// `MethodValue.eval(tool, args, ..)` for a Java method that takes values: the arguments
+    /// left to right, then the method. Most such methods (`+`, `<`, `Len`) take one or two,
+    /// which stay on the stack.
+    fn apply_strict(
+        &mut self,
+        id: crate::modules::NativeId,
+        args: &[ExprOrOpArg],
+        c: &Ctx,
+        s0: StateRef<'_>,
+        s1: StateRef<'_>,
+        control: EvalControl,
+    ) -> EvalResult<Value> {
+        match *args {
+            [a] => {
+                let vals = [self.eval(a.expect_expr(), c, s0, s1, control)?];
+                crate::modules::apply(self, id, &vals)
+            }
+            [a, b] => {
+                let a = self.eval(a.expect_expr(), c, s0, s1, control)?;
+                let b = self.eval(b.expect_expr(), c, s0, s1, control)?;
+                crate::modules::apply(self, id, &[a, b])
+            }
+            _ => {
+                let mut vals = Vec::with_capacity(args.len());
+                for &a in args {
+                    vals.push(self.eval(a.expect_expr(), c, s0, s1, control)?);
+                }
+                crate::modules::apply(self, id, &vals)
+            }
+        }
+    }
+
     /// `Tool.evalApplImpl` (`Tool.java:1903-2870`) for the operators implemented so far.
     #[expect(clippy::too_many_arguments, reason = "the parameters of TLC's Tool.evalAppl*, plus the resolved operator")]
     fn eval_appl(
@@ -285,13 +317,7 @@ impl<'t> Ev<'t> {
                             // method to, which is the one this application names.
                             None => self.eval_pure(op, args, c, s0, s1, control),
                         },
-                        crate::modules::NativeImpl::Strict(_) => {
-                            let mut vals = Vec::with_capacity(args.len());
-                            for &a in args {
-                                vals.push(self.eval(a.expect_expr(), c, s0, s1, control)?);
-                            }
-                            crate::modules::apply(self, id, &vals)
-                        }
+                        crate::modules::NativeImpl::Strict(_) => self.apply_strict(id, args, c, s0, s1, control),
                     };
                 }
                 // `OpValue.eval(tool, args, ...)`: evaluate the arguments, then match a line.
@@ -511,8 +537,8 @@ impl<'t> Ev<'t> {
                 let bound = bound.expect("a bounded quantifier has bounds");
                 let mut contexts = self.contexts(bound, c, s0, s1, control)?;
                 let body = arg(0);
-                while let Some(c1) = contexts.next(self)? {
-                    let v = self.eval(body, &c1, s0, s1, control)?;
+                while let Some(c1) = contexts.next_ref(self)? {
+                    let v = self.eval(body, c1, s0, s1, control)?;
                     let Value::Bool(b) = v else {
                         // `Assert.fail(TLC_EXPECTED_VALUE, {"boolean", expr}, body, c1)`.
                         let message = self.out().text(Ec::TLC_EXPECTED_VALUE, &["boolean", &text(self, expr)]);
@@ -538,9 +564,10 @@ impl<'t> Ev<'t> {
                 in_val.normalize(self)?;
                 let mut elems = in_val.elements(self, EnumOrder::Normalized)?.expect("an enumerable value enumerates");
                 let pred = arg(0);
+                let mut c1 = Ctx::EMPTY;
                 while let Some(val) = elems.next(self)? {
-                    let mut c1 = c.clone();
                     if list.tuple {
+                        c1 = c.clone();
                         let cnt = list.vars.len();
                         let tuple = val.to_tuple(self)?.filter(|t| t.elems.len() == cnt);
                         let Some(tuple) = tuple else {
@@ -554,7 +581,7 @@ impl<'t> Ev<'t> {
                             c1 = c1.cons(SymbolRef::Param(id), Binding::Value(e.clone()));
                         }
                     } else {
-                        c1 = c1.cons(SymbolRef::Param(list.vars[0]), Binding::Value(val.clone()));
+                        Ctx::recons(&mut c1, c, SymbolRef::Param(list.vars[0]), Binding::Value(val.clone()));
                     }
                     let bval = self.eval(pred, &c1, s0, s1, control)?;
                     let Value::Bool(b) = bval else {
@@ -608,18 +635,19 @@ impl<'t> Ev<'t> {
                 }
                 let mut elems = in_val.elements(self, EnumOrder::Native)?.expect("a Reducible value enumerates");
                 let mut vals = crate::value::ValueVec::new(self);
+                let mut c1 = Ctx::EMPTY;
                 while let Some(elem) = elems.next(self)? {
-                    let mut c1 = c.clone();
                     if list.tuple {
                         // TLC casts the element to a tuple and reads its components without
                         // checking the length (`Tool.java:2475-2478`).
                         let Value::Tuple(t) = &elem else { return Err(EvalError::class_cast(elem.java_class(), "TupleValue")) };
+                        c1 = c.clone();
                         for (i, &id) in list.vars.iter().enumerate() {
                             let Some(v) = t.elems.get(i) else { return Err(EvalError::index_out_of_bounds(i, t.elems.len())) };
                             c1 = c1.cons(SymbolRef::Param(id), Binding::Value(v.clone()));
                         }
                     } else {
-                        c1 = c1.cons(SymbolRef::Param(list.vars[0]), Binding::Value(elem.clone()));
+                        Ctx::recons(&mut c1, c, SymbolRef::Param(list.vars[0]), Binding::Value(elem.clone()));
                     }
                     let bval = self.eval(pred, &c1, s0, s1, control)?;
                     let Value::Bool(b) = bval else {
@@ -647,8 +675,8 @@ impl<'t> Ev<'t> {
                 let mut contexts = self.contexts(bound, c, s0, s1, control)?;
                 let body = arg(0);
                 let mut vals = crate::value::ValueVec::new(self);
-                while let Some(c1) = contexts.next(self)? {
-                    let v = self.eval(body, &c1, s0, s1, control)?;
+                while let Some(c1) = contexts.next_ref(self)? {
+                    let v = self.eval(body, c1, s0, s1, control)?;
                     vals.push(v)?;
                 }
                 Ok(self.set_source(expr, Value::set_enum(vals.into_vec()).with_cm(self.cm)))
@@ -1075,7 +1103,7 @@ impl<'t> Ev<'t> {
                 }
             }
         }
-        Ok(Contexts { base: c.clone(), vars, current, done })
+        Ok(Contexts { base: c.clone(), vars, current, done, last: Ctx::EMPTY })
     }
 
     /// `BuiltInOPs.getOpCode(opNode.getName())` of an applied operator; `None` for a
@@ -1118,13 +1146,7 @@ impl<'t> Ev<'t> {
                         Some(v) => Ok(v),
                         None => self.eval_pure(op, args, c, s0, s1, control),
                     },
-                    crate::modules::NativeImpl::Strict(_) => {
-                        let mut vals = Vec::with_capacity(args.len());
-                        for &a in args {
-                            vals.push(self.eval(a.expect_expr(), c, s0, s1, control)?);
-                        }
-                        crate::modules::apply(self, id, &vals)
-                    }
+                    crate::modules::NativeImpl::Strict(_) => self.apply_strict(id, args, c, s0, s1, control),
                 }
             }
             Resolved::OpRcd(lines) | Resolved::Binding(Binding::OpRcd(lines)) => {
@@ -1512,13 +1534,46 @@ pub(crate) struct Contexts {
     vars: Vec<(Bound, ValueEnumeration)>,
     current: Vec<Value>,
     done: bool,
+    /// The context `next_ref` last returned, whose cell the next one may reuse.
+    last: Ctx,
 }
 
 impl Contexts {
     pub(crate) fn next(&mut self, ev: &mut Ev<'_>) -> EvalResult<Option<Ctx>> {
+        Ok(self.next_ref(ev)?.cloned())
+    }
+
+    /// `next`, lent instead of returned: a caller that keeps no copy lets one bound
+    /// variable's cell be rebound for each element (`Ctx::recons`).
+    pub(crate) fn next_ref(&mut self, ev: &mut Ev<'_>) -> EvalResult<Option<&Ctx>> {
         if self.done {
             return Ok(None);
         }
+        if let ([(Bound::Var(p), _)], [v]) = (self.vars.as_slice(), self.current.as_slice()) {
+            Ctx::recons(&mut self.last, &self.base, SymbolRef::Param(*p), Binding::Value(v.clone()));
+        } else {
+            self.last = self.bind_all(ev)?;
+        }
+        for i in 0..self.vars.len() {
+            if let Some(v) = self.vars[i].1.next(ev)? {
+                self.current[i] = v;
+                return Ok(Some(&self.last));
+            }
+            if i == self.vars.len() - 1 {
+                self.done = true;
+                break;
+            }
+            self.vars[i].1.reset(ev)?;
+            self.current[i] = self.vars[i].1.next(ev)?.expect("a reset enumeration of a non-empty set has an element");
+        }
+        if self.vars.is_empty() {
+            self.done = true;
+        }
+        Ok(Some(&self.last))
+    }
+
+    /// The base context with every bound variable bound to its current element.
+    fn bind_all(&self, ev: &mut Ev<'_>) -> EvalResult<Ctx> {
         let mut c1 = self.base.clone();
         for ((p, _), v) in self.vars.iter().zip(&self.current) {
             match p {
@@ -1542,22 +1597,7 @@ impl Contexts {
                 }
             }
         }
-        for i in 0..self.vars.len() {
-            if let Some(v) = self.vars[i].1.next(ev)? {
-                self.current[i] = v;
-                return Ok(Some(c1));
-            }
-            if i == self.vars.len() - 1 {
-                self.done = true;
-                break;
-            }
-            self.vars[i].1.reset(ev)?;
-            self.current[i] = self.vars[i].1.next(ev)?.expect("a reset enumeration of a non-empty set has an element");
-        }
-        if self.vars.is_empty() {
-            self.done = true;
-        }
-        Ok(Some(c1))
+        Ok(c1)
     }
 }
 

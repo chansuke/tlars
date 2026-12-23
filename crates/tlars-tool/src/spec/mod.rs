@@ -147,6 +147,7 @@ pub fn build_tool(input: ToolInput<'_>) -> Result<Tool, SpecError> {
         symmetry_keeps_shapes: false,
         temporal: crate::tool::Temporal { fairness: Box::new([]), properties: Box::new([]), spec: None },
         fp64: crate::fp64::Fp64::new(globals.fp_index),
+        string_extensions: std::sync::OnceLock::new(),
         tlc_caches: tlars_java::sync::Mutex::new(Default::default()),
         model_values,
         added_model_values: tlars_java::sync::Mutex::new(Vec::new()),

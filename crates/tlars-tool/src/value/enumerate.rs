@@ -201,9 +201,10 @@ impl ValueEnumeration {
             }
             EnumState::Pred { inner, set } => {
                 let set = set.clone();
+                let mut c1 = Ctx::EMPTY;
                 while let Some(elem) = inner.next(ev)? {
                     ev.cm_add_secondary(cm, 1);
-                    let c1 = set.bind(ev, &elem)?;
+                    set.bind_into(ev, &elem, &mut c1)?;
                     let (s0, s1) = set.env.states();
                     // `tool.eval(pred, .., cm)`: the predicate counts into the set's model.
                     let res = ev.with_cm(cm, |ev| ev.eval(set.pred, &c1, s0, s1, set.env.control))?;
@@ -358,10 +359,19 @@ impl SetPredValue {
     /// The predicate's context for one candidate element: the bound variable, or the
     /// components of a `<<x, y>> \in S` list (`SetPredValue.java:378-400`).
     pub(crate) fn bind(&self, ev: &mut Ev<'_>, elem: &Value) -> EvalResult<Ctx> {
-        let mut c1 = self.env.ctx.clone();
+        let mut c1 = Ctx::EMPTY;
+        self.bind_into(ev, elem, &mut c1)?;
+        Ok(c1)
+    }
+
+    /// `bind` into `slot`, which reuses the cell of the context `slot` holds from the element
+    /// before (`Ctx::recons`).
+    fn bind_into(&self, ev: &mut Ev<'_>, elem: &Value, slot: &mut Ctx) -> EvalResult<()> {
         if !self.tuple {
-            return Ok(c1.cons(SymbolRef::Param(self.vars[0]), Binding::Value(elem.clone())));
+            Ctx::recons(slot, &self.env.ctx, SymbolRef::Param(self.vars[0]), Binding::Value(elem.clone()));
+            return Ok(());
         }
+        let mut c1 = self.env.ctx.clone();
         let tuple = elem.to_tuple(ev)?.filter(|t| t.elems.len() == self.vars.len());
         let Some(tuple) = tuple else {
             let shown = elem.ppr(ev)?;
@@ -374,7 +384,8 @@ impl SetPredValue {
         for (&id, v) in self.vars.iter().zip(tuple.elems.iter()) {
             c1 = c1.cons(SymbolRef::Param(id), Binding::Value(v.clone()));
         }
-        Ok(c1)
+        *slot = c1;
+        Ok(())
     }
 }
 
