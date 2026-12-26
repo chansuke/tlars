@@ -187,6 +187,7 @@ pub enum ExprOrOpArg {
 
 impl ExprOrOpArg {
     /// SANY guarantees operands of boolean connectives are expressions.
+    #[inline]
     pub fn expect_expr(self) -> ExprId {
         match self {
             ExprOrOpArg::Expr(e) => e,
