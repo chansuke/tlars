@@ -39,9 +39,57 @@ pub(crate) enum Resolved {
     Thm(tlars_sany::graph::ThmId),
 }
 
+/// An expression [`Ev::eval`] answers without evaluating anything below it.
+enum Leaf<'a> {
+    Value(&'a Value),
+    Thunk(&'a Thunk),
+}
+
 impl<'t> Ev<'t> {
     /// `Tool.eval(expr, c, s0, s1, control)`.
     pub fn eval(&mut self, expr: ExprId, c: &Ctx, s0: StateRef<'_>, s1: StateRef<'_>, control: EvalControl) -> EvalResult<Value> {
+        // Coverage counts every node and the call stack records it, so both take the full path.
+        if self.tool().coverage.is_none() && self.locals.call_stack.is_none() {
+            match self.leaf(expr, c) {
+                Some(Leaf::Value(v)) => return Ok(v.clone()),
+                Some(Leaf::Thunk(t)) => {
+                    // A thunk may stand for another one, so forcing counts towards the depth.
+                    self.enter(expr)?;
+                    let r = t.force(self, s0, s1, control);
+                    self.leave(None);
+                    return r;
+                }
+                None => {}
+            }
+        }
+        self.eval_node(expr, c, s0, s1, control)
+    }
+
+    /// What `expr` evaluates to when that takes no evaluation: a literal, or a parameter,
+    /// which only the context can bind. Anything else, including every failure, is `None` and
+    /// left to `eval_node`.
+    #[inline]
+    fn leaf<'a>(&self, expr: ExprId, c: &'a Ctx) -> Option<Leaf<'a>>
+    where
+        't: 'a,
+    {
+        let tool = self.tool();
+        match tool.graph.expr(expr) {
+            ExprNode::Numeral { .. } | ExprNode::String { .. } => tool.bindings.literal(expr).map(Leaf::Value),
+            ExprNode::OpAppl { op: op @ SymbolRef::Param(_), args, .. } if args.is_empty() => match c.lookup(*op)? {
+                Binding::Value(Value::Undef) => None,
+                Binding::Value(v) => Some(Leaf::Value(v)),
+                Binding::Thunk(t) => Some(Leaf::Thunk(t)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// `eval` for an expression that is no [`Leaf`]. It stays out of `eval` so that a leaf
+    /// does not pay for its stack frame.
+    #[inline(never)]
+    fn eval_node(&mut self, expr: ExprId, c: &Ctx, s0: StateRef<'_>, s1: StateRef<'_>, control: EvalControl) -> EvalResult<Value> {
         self.enter(expr)?;
         let cm = self.cm;
         let r = self.eval_impl(expr, c, s0, s1, control);

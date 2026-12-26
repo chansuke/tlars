@@ -100,7 +100,6 @@ pub(crate) enum ValueKind {
     Dummy = 26,
 }
 
-#[derive(Clone)]
 pub enum Value {
     Bool(bool),
     /// 32-bit, overflow is an error (`TLC_MODULE_OVERFLOW`).
@@ -126,6 +125,48 @@ pub enum Value {
     FcnLambda(Arc<FcnLambdaValue>),
     User(Arc<UserValue>),
     Undef,
+}
+
+/// What the derived `clone` does, but the copy is written in one 16-byte store. The derived
+/// one writes the tag and the payload apart, and the caller then moves the value with a
+/// 16-byte load, which the CPU cannot forward from two smaller stores and so waits for.
+/// Evaluation clones a value for almost every name it reads.
+impl Clone for Value {
+    #[inline]
+    fn clone(&self) -> Value {
+        /// Takes the reference the copy will own.
+        fn shared<T>(a: &Arc<T>) {
+            std::mem::forget(Arc::clone(a));
+        }
+        /// Accepts only data that a bitwise copy duplicates.
+        fn plain<T: Copy>(_: &T) {}
+        match self {
+            Value::Bool(b) => plain(b),
+            Value::Int(i) => plain(i),
+            Value::Str(s) => plain(s),
+            Value::Model(m) => plain(m),
+            Value::Interval(i) => plain(i),
+            Value::Undef => {}
+            Value::Tuple(a) => shared(a),
+            Value::Record(a) => shared(a),
+            Value::FcnRcd(a) => shared(a),
+            Value::SetEnum(a) => shared(a),
+            Value::Subset(a) => shared(a),
+            Value::KSubset(a) => shared(a),
+            Value::SetOfFcns(a) => shared(a),
+            Value::SetOfRcds(a) => shared(a),
+            Value::SetOfTuples(a) => shared(a),
+            Value::Union(a) => shared(a),
+            Value::SetCup(a) | Value::SetCap(a) | Value::SetDiff(a) => shared(a),
+            Value::SetPred(a) => shared(a),
+            Value::FcnLambda(a) => shared(a),
+            Value::User(a) => shared(a),
+        }
+        // SAFETY: `self` is a valid, aligned `Value`. The copy owns what it points to: the
+        // match took one reference for a variant that holds an `Arc`, and `plain` proves that
+        // every other payload is `Copy`.
+        unsafe { std::ptr::read(self) }
+    }
 }
 
 /// `ModelValue`: name token, creation index (`ModelValue.index`, used by symmetry
@@ -1150,5 +1191,29 @@ impl ValueVec {
 
     pub(crate) fn get(&self, index: usize) -> Value {
         self.elems[index].clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{IntervalValue, Value};
+    use std::sync::Arc;
+
+    #[test]
+    fn a_clone_owns_one_reference_and_keeps_the_payload() {
+        let tuple = Value::tuple(vec![Value::Int(1), Value::Bool(true)]);
+        let Value::Tuple(arc) = &tuple else { unreachable!() };
+        let copy = tuple.clone();
+        assert_eq!(Arc::strong_count(arc), 2);
+        let Value::Tuple(copied) = &copy else { panic!("the variant changed") };
+        assert!(Arc::ptr_eq(arc, copied));
+        drop(copy);
+        assert_eq!(Arc::strong_count(arc), 1);
+        assert!(matches!(arc.elems[..], [Value::Int(1), Value::Bool(true)]));
+
+        assert!(matches!(Value::Int(i32::MIN).clone(), Value::Int(i32::MIN)));
+        assert!(matches!(Value::Undef.clone(), Value::Undef));
+        let interval = Value::Interval(IntervalValue { lo: -1, hi: 7 });
+        assert!(matches!(interval.clone(), Value::Interval(IntervalValue { lo: -1, hi: 7 })));
     }
 }
