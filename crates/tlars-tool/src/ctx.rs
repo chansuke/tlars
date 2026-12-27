@@ -185,13 +185,14 @@ pub(crate) struct Thunk {
     /// `LazyValue.cm`: `cm.get(expr)` of the model the thunk was made under, which its
     /// evaluation counts into.
     pub(crate) cm: crate::cost::CmId,
-    cache: Mutex<Option<Arc<ThunkCache>>>,
+    cache: Mutex<Option<ThunkCache>>,
     /// `getLevelBound(expr, ctx)`, which depends on nothing else, kept once computed. A
     /// chain of thunks that each name the one before (an argument `n + 1` passed down a
     /// recursion) is otherwise walked again at every depth.
     pub(crate) level_bound: std::sync::OnceLock<u8>,
 }
 
+#[derive(Clone)]
 struct ThunkCache {
     value: Value,
     /// `None` for the state TLC copied as `null` (`TLCState.Null`), which `isSubset` treats
@@ -213,11 +214,20 @@ impl Thunk {
     /// `getCachedValue` (`LazyValue.java:162-174`): hit only if s0 ⊆ cached s0, s1 ⊆ cached s1
     /// and the controls are semantically equivalent.
     pub(crate) fn cached(&self, ev: &mut Ev<'_>, s0: StateRef<'_>, s1: StateRef<'_>, control: EvalControl) -> Option<Value> {
-        let cache = self.cache.lock().clone()?;
-        if !control.semantically_equivalent(cache.control) {
-            return None;
-        }
-        (covers(ev, &cache.s0, &s0) && covers(ev, &cache.s1, &s1)).then(|| cache.value.clone())
+        let cache = {
+            let guard = self.cache.lock();
+            let cache = guard.as_ref()?;
+            if !control.semantically_equivalent(cache.control) {
+                return None;
+            }
+            if is_copy(&cache.s0, &s0) && is_copy(&cache.s1, &s1) {
+                return Some(cache.value.clone());
+            }
+            // Comparing values may evaluate, and so force this very thunk again. That needs
+            // the lock, so it is released first.
+            cache.clone()
+        };
+        (covers(ev, &cache.s0, &s0) && covers(ev, &cache.s1, &s1)).then_some(cache.value)
     }
     /// `LazyValue.val()`: the cached value, whichever states it was computed in.
     pub(crate) fn cached_value(&self) -> Option<Value> {
@@ -231,19 +241,24 @@ impl Thunk {
         // `LazyValue.getValue`: `tool.eval(expr, con, s0, s1, control, getCostModel())`.
         let value = ev.with_cm(self.cm, |ev| ev.eval(self.expr, &self.ctx, s0, s1, control))?;
         if self.cachable {
-            let (s0_copy, s1_copy) = { (s0.snapshot(ev.tool().vars()), s1.snapshot(ev.tool().vars())) };
+            let (s0_copy, s1_copy) = (s0.snapshot(), s1.snapshot());
             let entry = ThunkCache { value: value.clone(), s0: s0_copy, s1: s1_copy, control };
-            *self.cache.lock() = Some(Arc::new(entry));
+            *self.cache.lock() = Some(entry);
         }
         Ok(value)
     }
+}
+
+/// [`covers`] where that takes no comparison of values.
+fn is_copy(cached: &Option<crate::state::Snapshot>, s: &StateRef<'_>) -> bool {
+    cached.as_ref().is_none_or(|snap| snap.is_copy_of(s))
 }
 
 /// `TLCState.isSubset(s, cached)`: a cached `null` or `Empty` state covers every state.
 fn covers(ev: &mut Ev<'_>, cached: &Option<crate::state::Snapshot>, s: &StateRef<'_>) -> bool {
     match cached {
         None => true,
-        Some(snap) => snap.is_empty() || snap.covers(ev.tool().vars(), s, |a, b| matches!(a.tlc_equals(ev, b), Ok(true))),
+        Some(snap) => snap.covers(ev.tool().vars(), s, |a, b| matches!(a.tlc_equals(ev, b), Ok(true))),
     }
 }
 
