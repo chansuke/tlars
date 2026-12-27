@@ -3,7 +3,7 @@
 //! is SANY's reversed-Hashtable order (`SpecProcessor.java:473-482`).
 
 use crate::value::Value;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use tlars_sany::Atom;
 use tlars_sany::graph::DeclId;
 
@@ -153,14 +153,19 @@ impl State {
         State { values: values.into(), level: INIT_LEVEL, uid: None, ext: None }
     }
     pub(crate) fn snapshot(&self) -> Snapshot {
-        Snapshot { values: SnapValues::Full(self.values.clone()), fun: None }
+        Snapshot::Full(self.values.clone())
     }
 }
 
 /// The successor (or initial state) under construction. Generation binds a slot, recurses
 /// into the continuation, then unbinds: exactly `TLCState.bind` / `unbind`.
+///
+/// `slots` changes only in `bind` and `unbind`, which also drop `copied`.
 pub struct PartialState {
     slots: Box<[Option<Value>]>,
+    /// The slots as the snapshots taken since the last change share them. Many thunks are
+    /// cached between two changes, and most states built never have one.
+    copied: OnceLock<Arc<[Option<Value>]>>,
     /// `TLCState.level`. `getNextStates` builds the successor as
     /// `TLCState.Empty.createEmpty().setPredecessor(state)`, so it is the parent's level plus
     /// one; the initial-state generator leaves it at `INIT_LEVEL`.
@@ -168,17 +173,22 @@ pub struct PartialState {
 }
 
 impl PartialState {
+    fn new(slots: Box<[Option<Value>]>, level: u32) -> Self {
+        PartialState { slots, copied: OnceLock::new(), level }
+    }
     pub(crate) fn empty(vars: usize) -> Self {
-        PartialState { slots: vec![None; vars].into_boxed_slice(), level: INIT_LEVEL }
+        PartialState::new(vec![None; vars].into_boxed_slice(), INIT_LEVEL)
     }
     /// `TLCState.Empty.createEmpty().setPredecessor(s0)` (`TLCState.java:144-153`).
     pub(crate) fn successor_of(vars: usize, s0: &State) -> Self {
-        PartialState { slots: vec![None; vars].into_boxed_slice(), level: s0.level.saturating_add(1) }
+        PartialState::new(vec![None; vars].into_boxed_slice(), s0.level.saturating_add(1))
     }
     pub(crate) fn bind(&mut self, slot: VarSlot, v: Value) {
+        self.copied.take();
         self.slots[slot.index()] = Some(v);
     }
     pub(crate) fn unbind(&mut self, slot: VarSlot) {
+        self.copied.take();
         self.slots[slot.index()] = None;
     }
     pub fn lookup(&self, slot: VarSlot) -> Option<&Value> {
@@ -207,18 +217,19 @@ impl PartialState {
         })
     }
     pub(crate) fn snapshot(&self) -> Snapshot {
-        Snapshot { values: SnapValues::Slots(self.slots.clone()), fun: None }
+        let copied = self.copied.get_or_init(|| self.slots.iter().cloned().collect());
+        Snapshot::Slots(copied.clone())
     }
     /// `TLCState.copy()`.
     pub fn copy(&self) -> PartialState {
-        PartialState { slots: self.slots.clone(), level: self.level }
+        PartialState::new(self.slots.clone(), self.level)
     }
     pub(crate) fn from_values(values: &[Value]) -> PartialState {
-        PartialState { slots: values.iter().map(|v| Some(v.clone())).collect(), level: INIT_LEVEL }
+        PartialState::new(values.iter().map(|v| Some(v.clone())).collect(), INIT_LEVEL)
     }
     /// A complete state as the partial form the equality search compares.
     pub fn from_state(s: &State) -> PartialState {
-        PartialState { slots: s.values().iter().map(|v| Some(v.clone())).collect(), level: s.level }
+        PartialState::new(s.values().iter().map(|v| Some(v.clone())).collect(), s.level)
     }
     /// `copy()` for a caller outside this crate.
     pub fn copy_out(&self) -> PartialState {
@@ -237,7 +248,7 @@ pub struct FunState {
     cell: Option<Arc<FunCell>>,
 }
 
-struct FunCell {
+pub(crate) struct FunCell {
     name: Atom,
     value: Value,
     next: Option<Arc<FunCell>>,
@@ -251,7 +262,13 @@ impl FunState {
     }
 
     pub(crate) fn lookup(&self, name: Atom) -> Option<&Value> {
-        let mut cur = self.cell.as_deref();
+        self.cell.as_deref().and_then(|cell| cell.lookup(name))
+    }
+}
+
+impl FunCell {
+    fn lookup(&self, name: Atom) -> Option<&Value> {
+        let mut cur = Some(self);
         while let Some(cell) = cur {
             if cell.name == name {
                 return Some(&cell.value);
@@ -298,52 +315,34 @@ impl StateRef<'_> {
     }
 
     /// `s.copy()` as `LazyValue`'s cache keeps it; `None` for `Null`.
-    pub(crate) fn snapshot(&self, vars: &VarTable) -> Option<Snapshot> {
+    pub(crate) fn snapshot(&self) -> Option<Snapshot> {
         match self {
             StateRef::Null => None,
-            StateRef::Empty => Some(Snapshot { values: SnapValues::Slots(Box::new([])), fun: None }),
+            StateRef::Empty => Some(Snapshot::Empty),
             StateRef::Full(s) => Some(s.snapshot()),
             StateRef::Partial(p) => Some(p.snapshot()),
             // `TLCStateFun.copy()` returns `this` (`TLCStateFun.java:66-71`), so the cache
             // keeps the ENABLED state itself: both the bindings `isSubset` reads through
             // `vars[]` and the identity its fast path compares. ENABLED does cons cachable
-            // thunks (`getLetContext`, `getOpContext(.., true)`), so this is reached.
-            StateRef::Fun(f) => {
-                let values = vars.names.iter().map(|&n| f.lookup(n).cloned()).collect();
-                Some(Snapshot { values: SnapValues::Slots(values), fun: f.cell.clone() })
-            }
+            // thunks (`getLetContext`, `getOpContext(.., true)`), so this is reached. One
+            // that binds nothing is a subset of every state, as `Empty` is.
+            StateRef::Fun(f) => Some(f.cell.clone().map_or(Snapshot::Empty, Snapshot::Fun)),
         }
     }
 }
 
 /// Copy of the assigned part of a state, for `LazyValue` cache guards (`TLCState.isSubset`).
-pub(crate) struct Snapshot {
-    /// The value of each `vars[]` slot, as `isSubset` reads it out of the cached state.
-    values: SnapValues,
-    /// The cached `TLCStateFun`, for `isSubset`'s `s1 == s2` fast path.
-    fun: Option<Arc<FunCell>>,
-}
-
-/// A complete state's values are immutable, so its copy shares them instead of copying
-/// each one, which `TLCStateMut.copy()` would.
-enum SnapValues {
-    Slots(Box<[Option<Value>]>),
+///
+/// It shares the values of the state instead of copying each one, which `TLCStateMut.copy()`
+/// would: a complete state never changes, nor do the bindings of a [`FunState`], and a
+/// [`PartialState`] makes one copy for all the snapshots between two changes.
+#[derive(Clone)]
+pub(crate) enum Snapshot {
+    /// `TLCState.Empty`.
+    Empty,
+    Slots(Arc<[Option<Value>]>),
     Full(Arc<[Value]>),
-}
-
-impl SnapValues {
-    fn len(&self) -> usize {
-        match self {
-            SnapValues::Slots(v) => v.len(),
-            SnapValues::Full(v) => v.len(),
-        }
-    }
-    fn get(&self, i: usize) -> Option<&Value> {
-        match self {
-            SnapValues::Slots(v) => v[i].as_ref(),
-            SnapValues::Full(v) => Some(&v[i]),
-        }
-    }
+    Fun(Arc<FunCell>),
 }
 
 impl Snapshot {
@@ -353,22 +352,11 @@ impl Snapshot {
     /// object answer yes before any value is compared. `equals` is `Value.equals`, false when
     /// it throws.
     pub(crate) fn covers(&self, vars: &VarTable, s1: &StateRef<'_>, mut equals: impl FnMut(&Value, &Value) -> bool) -> bool {
-        if let (Some(cached), StateRef::Fun(f)) = (&self.fun, s1)
-            && let Some(cell) = &f.cell
-            && Arc::ptr_eq(cached, cell)
-        {
+        if self.is_copy_of(s1) {
             return true;
         }
-        // Sharing the very values of `s1` makes every slot below the same object, which
-        // answers yes without an `equals`; this only skips the loop.
-        if let (SnapValues::Full(cached), StateRef::Full(s)) = (&self.values, s1)
-            && Arc::ptr_eq(cached, &s.values)
-        {
-            return true;
-        }
-        for i in 0..self.values.len() {
-            let Some(val2) = self.values.get(i) else { continue };
-            let name = vars.names[i];
+        for (i, &name) in vars.names.iter().enumerate() {
+            let Some(val2) = self.get(name, i) else { continue };
             // `Objects.equals(val1, val2)`, which answers yes for the same object without
             // calling `equals`. A cached state shares the values of every variable the step
             // left alone, so this is the common case.
@@ -383,8 +371,85 @@ impl Snapshot {
         true
     }
 
-    /// An empty snapshot stands for `TLCState.Empty`, which every state is a subset of.
-    pub(crate) fn is_empty(&self) -> bool {
-        self.values.len() == 0
+    /// Whether `s1` still is the state `self` was copied from, or `self` is empty: `covers`
+    /// without looking at a value. Sharing the very values of `s1` makes every slot the same
+    /// object, which answers yes without an `equals`.
+    pub(crate) fn is_copy_of(&self, s1: &StateRef<'_>) -> bool {
+        match (self, s1) {
+            (Snapshot::Empty, _) => true,
+            (Snapshot::Full(cached), StateRef::Full(s)) => Arc::ptr_eq(cached, &s.values),
+            (Snapshot::Slots(cached), StateRef::Partial(p)) => p.copied.get().is_some_and(|copied| Arc::ptr_eq(cached, copied)),
+            (Snapshot::Fun(cached), StateRef::Fun(f)) => f.cell.as_ref().is_some_and(|cell| Arc::ptr_eq(cached, cell)),
+            _ => false,
+        }
+    }
+
+    /// The value of the variable `name`, which has slot `i`, as `isSubset` reads it out of
+    /// the cached state.
+    fn get(&self, name: Atom, i: usize) -> Option<&Value> {
+        match self {
+            Snapshot::Empty => None,
+            Snapshot::Slots(v) => v[i].as_ref(),
+            Snapshot::Full(v) => Some(&v[i]),
+            Snapshot::Fun(cell) => cell.lookup(name),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FunState, PartialState, Snapshot, StateRef, VarSlot, VarTable};
+    use crate::value::Value;
+
+    fn slot(snap: &Snapshot, i: usize) -> Option<&Value> {
+        let Snapshot::Slots(slots) = snap else { panic!("a partial state is copied as its slots") };
+        slots[i].as_ref()
+    }
+
+    #[test]
+    fn a_snapshot_keeps_the_slots_it_was_taken_with() {
+        let mut p = PartialState::empty(2);
+        p.bind(VarSlot(0), Value::Int(1));
+        let snap = p.snapshot();
+        assert!(snap.is_copy_of(&StateRef::Partial(&p)));
+
+        p.bind(VarSlot(1), Value::Int(2));
+        assert!(!snap.is_copy_of(&StateRef::Partial(&p)));
+        assert!(matches!(slot(&snap, 0), Some(Value::Int(1))));
+        assert!(slot(&snap, 1).is_none());
+
+        p.unbind(VarSlot(0));
+        assert!(matches!(slot(&snap, 0), Some(Value::Int(1))));
+        assert!(p.lookup(VarSlot(0)).is_none());
+        assert!(matches!(p.lookup(VarSlot(1)), Some(Value::Int(2))));
+    }
+
+    #[test]
+    fn an_empty_snapshot_is_a_copy_of_every_state() {
+        let empty = StateRef::Empty.snapshot().expect("only a null state has no copy");
+        assert!(empty.is_copy_of(&StateRef::Null));
+        assert!(empty.is_copy_of(&StateRef::Partial(&PartialState::empty(1))));
+    }
+
+    #[test]
+    fn a_copy_of_an_enabled_state_covers_the_states_that_extend_it() {
+        let interner = tlars_sany::Interner::new();
+        let (x, y) = (interner.intern("x"), interner.intern("y"));
+        let vars = VarTable { decls: Box::new([]), names: Box::new([x, y]) };
+        let same_int = |a: &Value, b: &Value| matches!((a, b), (Value::Int(a), Value::Int(b)) if a == b);
+        let only_x = FunState::EMPTY.bind(x, Value::Int(1));
+        let snap = StateRef::Fun(&only_x).snapshot().expect("only a null state has no copy");
+        assert!(snap.is_copy_of(&StateRef::Fun(&only_x)));
+
+        let both = only_x.bind(y, Value::Int(2));
+        assert!(!snap.is_copy_of(&StateRef::Fun(&both)));
+        assert!(snap.covers(&vars, &StateRef::Fun(&both), same_int));
+
+        let other_x = FunState::EMPTY.bind(x, Value::Int(3));
+        assert!(!snap.covers(&vars, &StateRef::Fun(&other_x), same_int));
+        assert!(!snap.covers(&vars, &StateRef::Fun(&FunState::EMPTY), same_int));
+
+        let unbound = StateRef::Fun(&FunState::EMPTY).snapshot().expect("only a null state has no copy");
+        assert!(unbound.is_copy_of(&StateRef::Fun(&both)));
     }
 }
