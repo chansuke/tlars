@@ -594,9 +594,11 @@ impl FcnLambdaValue {
         }
     }
 
+    /// `evalBody(ctx, control)`: the body counts into the function's own model, not into the
+    /// caller's (`FcnLambdaValue.java:386-388`).
     fn eval_body(self: &Arc<Self>, ev: &mut Ev<'_>, c1: &Ctx, control: EvalControl) -> EvalResult<Value> {
         let (s0, s1) = self.env.states();
-        ev.eval(self.body, c1, s0, s1, control)
+        ev.with_cm(self.cm.get(), |ev| ev.eval(self.body, c1, s0, s1, control))
     }
 
     /// `FcnParams.toString()`.
