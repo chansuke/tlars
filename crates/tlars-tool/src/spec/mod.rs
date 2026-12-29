@@ -1091,7 +1091,7 @@ impl ConfigPass {
             let (ExprNode::SubstIn { substs, .. } | ExprNode::APSubstIn { substs, .. }) = tool.graph.expr(w) else {
                 unreachable!("the walk pushes substitution nodes only")
             };
-            c1 = ev.subst_context(substs, &c1, crate::cost::CmId::DO_NOT_RECORD, None);
+            c1 = ev.subst_context(substs, &c1, crate::cost::CmId::DO_NOT_RECORD, false, false);
         }
         c1
     }
@@ -1678,7 +1678,7 @@ fn collect_subscript(ev: &mut crate::eval::Ev<'_>, subscript: ExprId, c: &Ctx, f
         }
         ExprNode::SubstIn { substs, body, .. } | ExprNode::APSubstIn { substs, body, .. } => {
             let body = *body;
-            let c1 = ev.subst_context(substs, c, crate::cost::CmId::DO_NOT_RECORD, None);
+            let c1 = ev.subst_context(substs, c, crate::cost::CmId::DO_NOT_RECORD, false, false);
             collect_subscript(ev, body, &c1, found)
         }
         ExprNode::LetIn { body, .. } | ExprNode::Label { body, .. } => collect_subscript(ev, *body, c, found),

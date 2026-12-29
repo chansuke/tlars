@@ -88,7 +88,7 @@ impl<'t> Ev<'t> {
             return self.next_impl(action, action.pred, Acts::Empty, c, s0, s1, sink);
         };
         self.enter_generator(w)?;
-        let c1 = self.counted_substs(w, c);
+        let c1 = self.counted_substs(w, c, false);
         let r = self.next_wrapped_in(action, rest, &c1, s0, s1, sink);
         self.leave_generator(r.as_ref().err());
         r
@@ -764,8 +764,8 @@ impl<'t> Ev<'t> {
             unreachable!("only a SubstIn reaches here")
         };
         let body = *body;
-        let subst_in = matches!(graph.expr(pred), ExprNode::SubstIn { .. }).then_some(pred);
-        let c1 = self.subst_context(substs, c, self.cm, subst_in);
+        let subst_in = matches!(graph.expr(pred), ExprNode::SubstIn { .. });
+        let c1 = self.subst_context(substs, c, self.cm, subst_in, false);
         self.next_impl(a, body, acts, &c1, s0, s1, sink)
     }
 }

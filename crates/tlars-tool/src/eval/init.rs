@@ -45,7 +45,7 @@ impl<'t> Ev<'t> {
             return self.init_impl(pred, acts, c, ps, sink);
         };
         self.enter_generator(w)?;
-        let c1 = self.counted_substs(w, c);
+        let c1 = self.counted_substs(w, c, false);
         let r = self.init_wrapped(rest, pred, acts, &c1, ps, sink);
         self.leave_generator(r.as_ref().err());
         r
@@ -89,8 +89,8 @@ impl<'t> Ev<'t> {
             ExprNode::LetIn { body, .. } | ExprNode::Label { body, .. } => self.init_impl(*body, acts, c, ps, sink),
             ExprNode::SubstIn { substs, body, .. } | ExprNode::APSubstIn { substs, body, .. } => {
                 let body = *body;
-                let subst_in = matches!(graph.expr(pred), ExprNode::SubstIn { .. }).then_some(pred);
-                let c1 = self.subst_context(substs, c, self.cm, subst_in);
+                let subst_in = matches!(graph.expr(pred), ExprNode::SubstIn { .. });
+                let c1 = self.subst_context(substs, c, self.cm, subst_in, false);
                 self.init_impl(body, acts, &c1, ps, sink)
             }
             _ => {

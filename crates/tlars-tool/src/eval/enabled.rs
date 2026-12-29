@@ -81,8 +81,8 @@ impl<'t> Ev<'t> {
             }
             ExprNode::SubstIn { substs, body, .. } | ExprNode::APSubstIn { substs, body, .. } => {
                 let body = *body;
-                let subst_in = matches!(graph.expr(pred), ExprNode::SubstIn { .. }).then_some(pred);
-                let c1 = self.subst_context(substs, c, self.cm, subst_in);
+                let subst_in = matches!(graph.expr(pred), ExprNode::SubstIn { .. });
+                let c1 = self.subst_context(substs, c, self.cm, subst_in, false);
                 self.enabled(body, acts, &c1, s0, s1)
             }
             ExprNode::Label { body, .. } => {

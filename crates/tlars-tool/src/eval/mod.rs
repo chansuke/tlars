@@ -288,9 +288,14 @@ impl<'t> Ev<'t> {
     pub(crate) fn cm_root(&self, cm: crate::cost::CmId) -> crate::cost::CmId {
         self.tool.coverage.as_ref().map_or(cm, |model| model.root(cm))
     }
-    /// `cm.getSubst(subst)` for the substitution at `index` of the `SubstInNode` `subst_in`.
-    pub(crate) fn cm_subst(&self, cm: crate::cost::CmId, subst_in: ExprId, index: usize) -> crate::cost::CmId {
-        self.tool.coverage.as_ref().map_or(cm, |model| model.subst(cm, (subst_in, index as u32)))
+    /// `cm.getSubst(subst)` for the `Subst` whose expression is `expr`. An operator argument
+    /// has no wrapper.
+    pub(crate) fn cm_subst(&self, cm: crate::cost::CmId, expr: tlars_sany::graph::ExprOrOpArg) -> crate::cost::CmId {
+        let Some(model) = &self.tool.coverage else { return cm };
+        match expr {
+            tlars_sany::graph::ExprOrOpArg::Expr(e) => model.subst(cm, e),
+            _ => crate::cost::CmId::DO_NOT_RECORD,
+        }
     }
     /// Runs `f` with `cm` as the cost model, as a TLC call that passes another model does.
     #[inline]
