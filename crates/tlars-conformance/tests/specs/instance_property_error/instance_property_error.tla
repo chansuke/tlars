@@ -1,0 +1,8 @@
+---- MODULE instance_property_error ----
+EXTENDS Naturals
+VARIABLES x
+Init == x = 0
+Next == x < 3 /\ x' = x + 1
+M == INSTANCE instance_property_error_Inner WITH n <- x + 0
+Prop == M!Spec
+====

@@ -522,9 +522,10 @@ impl Creator<'_, '_> {
         loc.module.is_some_and(|m| STANDARD_MODULES.contains(&&*self.ev.tool().graph().interner().text(m)))
     }
 
-    /// `getCM(act, relation)`.
-    fn action(&mut self, pred: ExprId, relation: Relation, label: String) -> EvalResult<CmId> {
-        self.wrapped_action(&[], pred, relation, label)
+    /// `getCM(act, relation)` of an invariant, an implied predicate or a constraint.
+    fn check(&mut self, k: &crate::tool::NamedCheck, relation: Relation) -> EvalResult<CmId> {
+        let label = label(self.ev.tool().graph(), k.op_def, Some(k.name), k.located_at());
+        self.wrapped_action(&k.wraps, k.expr, relation, label)
     }
 
     /// The model of an action `Specs.addSubsts` wrapped in `wraps`, outermost first: TLC's
@@ -842,19 +843,15 @@ pub(crate) fn create(ev: &mut Ev<'_>) -> EvalResult<CostModel> {
     }
     let mut invariants = Vec::new();
     for check in tool.invariants.iter() {
-        invariants.push(if check.internal {
-            CmId::DO_NOT_RECORD
-        } else {
-            c.action(check.expr, Relation::Prop, label(graph, check.op_def, Some(check.name), check.expr))?
-        });
+        invariants.push(if check.internal { CmId::DO_NOT_RECORD } else { c.check(check, Relation::Prop)? });
     }
     let constraints = |checks: &[crate::tool::NamedCheck], c: &mut Creator<'_, '_>| -> EvalResult<Box<[CmId]>> {
-        checks.iter().map(|k| c.action(k.expr, Relation::Constraint, label(graph, k.op_def, Some(k.name), k.expr))).collect()
+        checks.iter().map(|k| c.check(k, Relation::Constraint)).collect()
     };
     let action_constraints = constraints(&tool.action_constraints, &mut c)?;
     let model_constraints = constraints(&tool.model_constraints, &mut c)?;
     let implied = |checks: &[crate::tool::NamedCheck], c: &mut Creator<'_, '_>| -> EvalResult<Box<[CmId]>> {
-        checks.iter().map(|k| c.action(k.expr, Relation::Prop, label(graph, k.op_def, Some(k.name), k.expr))).collect()
+        checks.iter().map(|k| c.check(k, Relation::Prop)).collect()
     };
     let implied_inits = implied(&tool.implied_inits, &mut c)?;
     let implied_actions = implied(&tool.implied_actions, &mut c)?;

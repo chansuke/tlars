@@ -56,6 +56,16 @@ pub(crate) struct NamedCheck {
     pub(crate) op_def: Option<OpDefId>,
     /// `Action.isInternal()`: a `-inv` or `-invlevel` invariant, which coverage leaves out.
     pub(crate) internal: bool,
+    /// The substitution nodes `Specs.addSubsts` wrapped a PROPERTY's conjunct in, outermost
+    /// first. `ctx` holds their substitutions already.
+    pub(crate) wraps: Box<[ExprId]>,
+}
+
+impl NamedCheck {
+    /// `Action.pred`: the outermost wrapper, or the predicate itself without one.
+    pub(crate) fn located_at(&self) -> ExprId {
+        self.wraps.first().copied().unwrap_or(self.expr)
+    }
 }
 
 /// One cfg `_POSSIBLE` predicate. TLC witnesses it by generating a module that wraps the

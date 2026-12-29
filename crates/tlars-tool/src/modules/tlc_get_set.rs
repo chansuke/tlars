@@ -324,7 +324,7 @@ pub(crate) fn action_value(ev: &mut Ev<'_>, a: &Action) -> EvalResult<Value> {
 /// `property2Value` (`:577-589`): an invariant or temporal property is an `Action` too, so it
 /// reports the body's location under the name the cfg gave it.
 fn check_value(ev: &mut Ev<'_>, c: &NamedCheck) -> EvalResult<Value> {
-    let loc = ev.tool().graph().loc(c.expr);
+    let loc = ev.tool().graph().loc(c.located_at());
     let (name, ctx) = (c.name, c.ctx.clone());
     action_record(ev, Some(name), loc, None, &ctx)
 }
@@ -400,7 +400,7 @@ fn spec_check_value(ev: &mut Ev<'_>, c: &NamedCheck, cm: Option<crate::cost::CmI
     let count = narrow_to_int(model.primary(model.child(cm)));
     let coverage = coverage_record(ev, &[("count", count)]);
     let coverage_name = ev.tool().graph().interner().intern("coverage");
-    let loc = ev.tool().graph().loc(c.expr);
+    let loc = ev.tool().graph().loc(c.located_at());
     let (name, ctx) = (c.name, c.ctx.clone());
     action_record_with(ev, Some(name), loc, None, &ctx, Some((coverage_name, coverage)))
 }
