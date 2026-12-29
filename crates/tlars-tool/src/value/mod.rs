@@ -385,6 +385,7 @@ pub struct SetBinValue {
 /// A captured evaluation environment: TLC's `(tool, con, state, pstate, control)` minus the
 /// tool, which is passed explicitly as `Ev` when the closure is forced. Both states are
 /// copied, as the `FcnLambdaValue` / `SetPredValue` constructors do.
+#[derive(Clone)]
 pub struct Closure {
     pub(crate) ctx: Ctx,
     pub(crate) s0: Option<Arc<crate::state::PartialState>>,
@@ -512,15 +513,6 @@ impl Value {
             Value::SetPred(v) => v.source.get(),
             Value::FcnLambda(v) => v.source.get(),
             _ => None,
-        }
-    }
-
-    /// `CallStackTool.eval` hands back a *fresh* copy of a `FcnLambdaValue`, a
-    /// `SetPredValue` or an `OpLambdaValue`, and a fresh value has no source. So a lambda
-    /// carries its source only while `evalAppl` still holds it.
-    pub(crate) fn clear_source(&self) {
-        if let Value::FcnLambda(v) = self {
-            v.source.0.store(NO_SOURCE, Ordering::Relaxed);
         }
     }
 
