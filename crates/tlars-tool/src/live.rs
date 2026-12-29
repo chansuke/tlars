@@ -972,7 +972,7 @@ impl<'t> Ev<'t> {
             ExprNode::LetIn { body, .. } => self.ast_to_live(*body, c),
             ExprNode::SubstIn { substs, body, .. } | ExprNode::APSubstIn { substs, body, .. } => {
                 let body = *body;
-                let c1 = self.subst_context(substs, c, crate::cost::CmId::DO_NOT_RECORD, None);
+                let c1 = self.subst_context(substs, c, crate::cost::CmId::DO_NOT_RECORD, false, false);
                 self.ast_to_live(body, &c1)
             }
             ExprNode::Label { body, .. } => self.ast_to_live(*body, c),

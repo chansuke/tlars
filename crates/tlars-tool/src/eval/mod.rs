@@ -288,9 +288,14 @@ impl<'t> Ev<'t> {
     pub(crate) fn cm_root(&self, cm: crate::cost::CmId) -> crate::cost::CmId {
         self.tool.coverage.as_ref().map_or(cm, |model| model.root(cm))
     }
-    /// `cm.getSubst(subst)` for the substitution at `index` of the `SubstInNode` `subst_in`.
-    pub(crate) fn cm_subst(&self, cm: crate::cost::CmId, subst_in: ExprId, index: usize) -> crate::cost::CmId {
-        self.tool.coverage.as_ref().map_or(cm, |model| model.subst(cm, (subst_in, index as u32)))
+    /// `cm.getSubst(subst)` for the `Subst` whose expression is `expr`. An operator argument
+    /// has no wrapper.
+    pub(crate) fn cm_subst(&self, cm: crate::cost::CmId, expr: tlars_sany::graph::ExprOrOpArg) -> crate::cost::CmId {
+        let Some(model) = &self.tool.coverage else { return cm };
+        match expr {
+            tlars_sany::graph::ExprOrOpArg::Expr(e) => model.subst(cm, e),
+            _ => crate::cost::CmId::DO_NOT_RECORD,
+        }
     }
     /// Runs `f` with `cm` as the cost model, as a TLC call that passes another model does.
     #[inline]
@@ -387,12 +392,9 @@ impl<'t> Ev<'t> {
     /// `isInModel(constraint, state)` for the `i`th CONSTRAINT: a rejection counts as an
     /// invocation, a pass as a secondary count.
     pub fn model_constraint_holds(&mut self, i: usize, s: &State) -> EvalResult<bool> {
-        let (expr, ctx) = {
-            let check = &self.tool.model_constraints[i];
-            (check.expr, check.ctx.clone())
-        };
+        let check = &self.tool.model_constraints[i];
         let cm = self.tool.coverage.as_ref().map_or(crate::cost::CmId::DO_NOT_RECORD, |m| m.model_constraints[i]);
-        let holds = self.is_valid_in(expr, &ctx, crate::state::StateRef::Full(s), crate::state::StateRef::Empty, cm)?;
+        let holds = self.is_valid_in(check, crate::state::StateRef::Full(s), crate::state::StateRef::Empty, cm)?;
         if holds {
             self.cm_add_secondary(cm, 1)
         } else {
@@ -412,12 +414,9 @@ impl<'t> Ev<'t> {
     }
     /// `isInActions(constraint, s1, s2)` for the `i`th ACTION_CONSTRAINT.
     pub fn action_constraint_holds(&mut self, i: usize, s0: &State, s1: &State) -> EvalResult<bool> {
-        let (expr, ctx) = {
-            let check = &self.tool.action_constraints[i];
-            (check.expr, check.ctx.clone())
-        };
+        let check = &self.tool.action_constraints[i];
         let cm = self.tool.coverage.as_ref().map_or(crate::cost::CmId::DO_NOT_RECORD, |m| m.action_constraints[i]);
-        let holds = self.is_valid_in(expr, &ctx, crate::state::StateRef::Full(s0), crate::state::StateRef::Full(s1), cm)?;
+        let holds = self.is_valid_in(check, crate::state::StateRef::Full(s0), crate::state::StateRef::Full(s1), cm)?;
         if holds {
             self.cm_add_secondary(cm, 1)
         } else {
@@ -601,29 +600,20 @@ impl<'t> Ev<'t> {
     }
     /// One INVARIANT, `Ok(false)` = violated.
     pub fn check_invariant(&mut self, id: CheckId<Invariant>, s: &State) -> EvalResult<bool> {
-        let (expr, ctx) = {
-            let check = &self.tool.invariants[id.index()];
-            (check.expr, check.ctx.clone())
-        };
+        let check = &self.tool.invariants[id.index()];
         let cm = self.tool.coverage.as_ref().map_or(crate::cost::CmId::DO_NOT_RECORD, |m| m.invariants[id.index()]);
-        self.is_valid_in(expr, &ctx, crate::state::StateRef::Full(s), crate::state::StateRef::Empty, cm)
+        self.is_valid_in(check, crate::state::StateRef::Full(s), crate::state::StateRef::Empty, cm)
     }
     /// One implied action `[][A]_v`, checked for every successor, seen or not.
     pub fn check_implied_action(&mut self, id: CheckId<ImpliedAction>, s0: &State, s1: &State) -> EvalResult<bool> {
-        let (expr, ctx) = {
-            let check = &self.tool.implied_actions[id.index()];
-            (check.expr, check.ctx.clone())
-        };
+        let check = &self.tool.implied_actions[id.index()];
         let cm = self.tool.coverage.as_ref().map_or(crate::cost::CmId::DO_NOT_RECORD, |m| m.implied_actions[id.index()]);
-        self.is_valid_in(expr, &ctx, crate::state::StateRef::Full(s0), crate::state::StateRef::Full(s1), cm)
+        self.is_valid_in(check, crate::state::StateRef::Full(s0), crate::state::StateRef::Full(s1), cm)
     }
     pub fn check_implied_init(&mut self, id: CheckId<ImpliedInit>, s: &State) -> EvalResult<bool> {
-        let (expr, ctx) = {
-            let check = &self.tool.implied_inits[id.index()];
-            (check.expr, check.ctx.clone())
-        };
+        let check = &self.tool.implied_inits[id.index()];
         let cm = self.tool.coverage.as_ref().map_or(crate::cost::CmId::DO_NOT_RECORD, |m| m.implied_inits[id.index()]);
-        self.is_valid_in(expr, &ctx, crate::state::StateRef::Full(s), crate::state::StateRef::Empty, cm)
+        self.is_valid_in(check, crate::state::StateRef::Full(s), crate::state::StateRef::Empty, cm)
     }
     /// `_Possible!_Track(expr, name)` for the constraints `processConfigPossible` wires in
     /// after the cfg's own (`_Possible.tla`): evaluate the predicate and record it in the
@@ -842,20 +832,39 @@ impl<'t> Ev<'t> {
         self.tool.postcondition_error.clone().filter(|e| matches!(e.kind, crate::error::EvalErrorKind::Unimplemented))
     }
 
+    /// `eval` of a check's predicate, through the `Specs.addSubsts` wrappers around it.
+    fn eval_wrapped(
+        &mut self,
+        wraps: &[ExprId],
+        expr: ExprId,
+        c: &crate::ctx::Ctx,
+        s0: crate::state::StateRef<'_>,
+        s1: crate::state::StateRef<'_>,
+    ) -> EvalResult<crate::value::Value> {
+        let Some((&w, rest)) = wraps.split_first() else {
+            return self.eval(expr, c, s0, s1, EvalControl::CLEAR);
+        };
+        self.enter(w)?;
+        let c1 = self.counted_substs(w, c, true);
+        let r = self.eval_wrapped(rest, expr, &c1, s0, s1);
+        self.leave(r.as_ref().err().map(|e| &e.kind));
+        r
+    }
+
     /// `Tool.isValid(action, s0, s1)`: the predicate must be a boolean. It is evaluated
     /// under the action's model `cm`.
     fn is_valid_in(
         &mut self,
-        expr: ExprId,
-        ctx: &crate::ctx::Ctx,
+        check: &crate::tool::NamedCheck,
         s0: crate::state::StateRef<'_>,
         s1: crate::state::StateRef<'_>,
         cm: crate::cost::CmId,
     ) -> EvalResult<bool> {
-        match self.with_cm(cm, |ev| ev.eval(expr, ctx, s0, s1, EvalControl::CLEAR))? {
+        match self.with_cm(cm, |ev| ev.eval_wrapped(&check.wraps, check.expr, &check.ctx, s0, s1))? {
             crate::value::Value::Bool(b) => Ok(b),
             _ => {
                 let graph = &self.tool.graph;
+                let expr = check.located_at();
                 let loc = graph.loc(expr);
                 let message = self.out.text(Ec::TLC_EXPECTED_VALUE, &["boolean", &graph.expr_tlc_text(expr)]);
                 Err(EvalError::from(EvalErrorData {

@@ -233,14 +233,17 @@ impl Thunk {
     pub(crate) fn cached_value(&self) -> Option<Value> {
         self.cache.lock().as_ref().map(|c| c.value.clone())
     }
-    /// `getValue`: cached, or evaluate in the captured context and publish.
+    /// What `evalAppl` makes of a `LazyValue`: `getValue`, which is the cached value, or an
+    /// evaluation in the captured context that is then published. With a null `s1`, as under
+    /// a prime, it evaluates and leaves the cache alone (`Tool.java:1924-1946`).
     pub(crate) fn force(&self, ev: &mut Ev<'_>, s0: StateRef<'_>, s1: StateRef<'_>, control: EvalControl) -> EvalResult<Value> {
-        if let Some(v) = self.cached(ev, s0, s1, control) {
+        let use_cache = self.cachable && !matches!(s1, StateRef::Null);
+        if use_cache && let Some(v) = self.cached(ev, s0, s1, control) {
             return Ok(v);
         }
         // `LazyValue.getValue`: `tool.eval(expr, con, s0, s1, control, getCostModel())`.
         let value = ev.with_cm(self.cm, |ev| ev.eval(self.expr, &self.ctx, s0, s1, control))?;
-        if self.cachable {
+        if use_cache {
             let (s0_copy, s1_copy) = (s0.snapshot(), s1.snapshot());
             let entry = ThunkCache { value: value.clone(), s0: s0_copy, s1: s1_copy, control };
             *self.cache.lock() = Some(entry);

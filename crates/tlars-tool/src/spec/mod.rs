@@ -952,6 +952,7 @@ fn process_config(
                     ctx: Ctx::EMPTY,
                     op_def: Some(*d),
                     internal: true,
+                    wraps: Box::new([]),
                 });
             }
             tlars_sany::graph::DebuggerExpr::Failed(cause) => {
@@ -1074,6 +1075,7 @@ impl PassCheck {
             ctx: self.pred.ctx,
             op_def: self.pred.op_def,
             internal: false,
+            wraps: self.pred.wraps,
         }
     }
 }
@@ -1091,7 +1093,7 @@ impl ConfigPass {
             let (ExprNode::SubstIn { substs, .. } | ExprNode::APSubstIn { substs, .. }) = tool.graph.expr(w) else {
                 unreachable!("the walk pushes substitution nodes only")
             };
-            c1 = ev.subst_context(substs, &c1, crate::cost::CmId::DO_NOT_RECORD, None);
+            c1 = ev.subst_context(substs, &c1, crate::cost::CmId::DO_NOT_RECORD, false, false);
         }
         c1
     }
@@ -1678,7 +1680,7 @@ fn collect_subscript(ev: &mut crate::eval::Ev<'_>, subscript: ExprId, c: &Ctx, f
         }
         ExprNode::SubstIn { substs, body, .. } | ExprNode::APSubstIn { substs, body, .. } => {
             let body = *body;
-            let c1 = ev.subst_context(substs, c, crate::cost::CmId::DO_NOT_RECORD, None);
+            let c1 = ev.subst_context(substs, c, crate::cost::CmId::DO_NOT_RECORD, false, false);
             collect_subscript(ev, body, &c1, found)
         }
         ExprNode::LetIn { body, .. } | ExprNode::Label { body, .. } => collect_subscript(ev, *body, c, found),
@@ -1705,6 +1707,7 @@ fn named_checks(names: &[String], tool: &Tool, defns: &Defns, out: &dyn Report, 
                     ctx: Ctx::EMPTY,
                     op_def: Some(d),
                     internal: false,
+                    wraps: Box::new([]),
                 });
             }
             None => {
@@ -1853,6 +1856,7 @@ fn config_postconditions(config: &ModelConfig, tool: &Tool, defns: &Defns, out: 
                     ctx: Ctx::EMPTY,
                     op_def: Some(d),
                     internal: false,
+                    wraps: Box::new([]),
                 });
             }
             // `processModuleOverrides` puts a `defns` entry only for a definition that has a
@@ -1883,6 +1887,7 @@ fn cli_postconditions(extras: &CliSpecExtras, tool: &Tool, out: &dyn Report) -> 
                 ctx: Ctx::EMPTY,
                 op_def: Some(d),
                 internal: false,
+                wraps: Box::new([]),
             }),
             Err(message) => {
                 let text = out.text(Ec::GENERAL, &[&message]);
@@ -1910,6 +1915,7 @@ fn cli_view(extras: &CliSpecExtras, tool: &Tool) -> Result<Option<NamedCheck>, S
         ctx: Ctx::EMPTY,
         op_def: Some(d),
         internal: false,
+        wraps: Box::new([]),
     }))
 }
 
@@ -2164,6 +2170,7 @@ fn config_view(config: &ModelConfig, tool: &Tool, defns: &Defns) -> Result<Optio
                 ctx: Ctx::EMPTY,
                 op_def: Some(d),
                 internal: false,
+                wraps: Box::new([]),
             }))
         }
         Some(_) => Err(SpecError::Config {

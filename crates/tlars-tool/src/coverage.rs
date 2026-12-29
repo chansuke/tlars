@@ -30,16 +30,15 @@ pub(crate) enum Relation {
     Constraint,
 }
 
-/// A `Subst` of a `SubstInNode`: the node and the substitution's index in it.
-pub(crate) type SubstKey = (ExprId, u32);
-
 enum Kind {
     /// `ActionWrapper`: the root of one action's model.
     Action {
         relation: Relation,
         /// `printLocation()`.
         label: String,
-        substs: Box<[(SubstKey, CmId)]>,
+        /// `substs`, a map keyed by `Subst`. The operators of one INSTANCE share their
+        /// `Subst`s and no two `Subst`s share an expression, so the expression is the key.
+        substs: Box<[(ExprId, CmId)]>,
     },
     /// `OpApplNodeWrapper`, or `UnchangedOpApplNodeWrapper` when `unchanged`.
     Appl {
@@ -131,11 +130,11 @@ impl CostModel {
         }
     }
 
-    /// `getSubst(subst)`: the wrapper of the substitution's expression, through the root.
-    pub(crate) fn subst(&self, cm: CmId, key: SubstKey) -> CmId {
+    /// `getSubst(subst)`: the wrapper of the substituted expression, through the root.
+    pub(crate) fn subst(&self, cm: CmId, expr: ExprId) -> CmId {
         let root = self.root(cm);
         match self.node(root).map(|n| &n.kind) {
-            Some(Kind::Action { substs, .. }) => substs.iter().find(|(k, _)| *k == key).map_or(CmId::DO_NOT_RECORD, |&(_, c)| c),
+            Some(Kind::Action { substs, .. }) => Self::find(substs, expr).unwrap_or(CmId::DO_NOT_RECORD),
             _ => root,
         }
     }
@@ -461,7 +460,7 @@ enum BKind {
     Action {
         relation: Relation,
         label: String,
-        substs: Vec<(SubstKey, CmId)>,
+        substs: Vec<(ExprId, CmId)>,
     },
     Appl {
         expr: ExprId,
@@ -483,7 +482,8 @@ struct Creator<'a, 't> {
     primed: BTreeSet<LocKey>,
     stack: Vec<CmId>,
     root: CmId,
-    substs: BTreeMap<ExprId, SubstKey>,
+    /// The expressions substituted by the `SubstInNode`s visited so far.
+    substs: BTreeSet<ExprId>,
     /// `node2Wrapper`: a set of wrappers per LAMBDA body, equal by location.
     node2wrapper: BTreeMap<ExprId, Vec<CmId>>,
     /// The definitions on the walk's path, which a recursive definition is not entered again
@@ -522,9 +522,10 @@ impl Creator<'_, '_> {
         loc.module.is_some_and(|m| STANDARD_MODULES.contains(&&*self.ev.tool().graph().interner().text(m)))
     }
 
-    /// `getCM(act, relation)`.
-    fn action(&mut self, pred: ExprId, relation: Relation, label: String) -> EvalResult<CmId> {
-        self.wrapped_action(&[], pred, relation, label)
+    /// `getCM(act, relation)` of an invariant, an implied predicate or a constraint.
+    fn check(&mut self, k: &crate::tool::NamedCheck, relation: Relation) -> EvalResult<CmId> {
+        let label = label(self.ev.tool().graph(), k.op_def, Some(k.name), k.located_at());
+        self.wrapped_action(&k.wraps, k.expr, relation, label)
     }
 
     /// The model of an action `Specs.addSubsts` wrapped in `wraps`, outermost first: TLC's
@@ -621,11 +622,10 @@ impl Creator<'_, '_> {
         };
         let exprs: Vec<ExprOrOpArg> = substs.iter().map(|s| s.expr).collect();
         if matches!(graph.expr(e), ExprNode::SubstIn { .. }) {
-            for (i, s) in exprs.iter().enumerate() {
-                if let ExprOrOpArg::Expr(x) = s {
-                    self.substs.insert(*x, (e, i as u32));
-                }
-            }
+            self.substs.extend(exprs.iter().filter_map(|s| match s {
+                ExprOrOpArg::Expr(x) => Some(*x),
+                ExprOrOpArg::OpArg(_) | ExprOrOpArg::Absent => None,
+            }));
         }
         for s in exprs {
             self.walk_arg(s)?;
@@ -749,12 +749,12 @@ impl Creator<'_, '_> {
                 self.add_child(w, oan);
             }
         }
-        if let Some(&key) = self.substs.get(&e)
+        if self.substs.contains(&e)
             && let BKind::Action { substs, .. } = &mut self.nodes[self.root.index().expect("a node")].kind
         {
-            match substs.iter_mut().find(|(k, _)| *k == key) {
+            match substs.iter_mut().find(|(k, _)| *k == e) {
                 Some(slot) => slot.1 = oan,
-                None => substs.push((key, oan)),
+                None => substs.push((e, oan)),
             }
         }
         let parent = *self.stack.last().expect("the walk starts at a root");
@@ -815,7 +815,7 @@ pub(crate) fn create(ev: &mut Ev<'_>) -> EvalResult<CostModel> {
         primed,
         stack: Vec::new(),
         root: CmId::DO_NOT_RECORD,
-        substs: BTreeMap::new(),
+        substs: BTreeSet::new(),
         node2wrapper: BTreeMap::new(),
         op_defs: BTreeSet::new(),
         let_ins: BTreeMap::new(),
@@ -843,19 +843,15 @@ pub(crate) fn create(ev: &mut Ev<'_>) -> EvalResult<CostModel> {
     }
     let mut invariants = Vec::new();
     for check in tool.invariants.iter() {
-        invariants.push(if check.internal {
-            CmId::DO_NOT_RECORD
-        } else {
-            c.action(check.expr, Relation::Prop, label(graph, check.op_def, Some(check.name), check.expr))?
-        });
+        invariants.push(if check.internal { CmId::DO_NOT_RECORD } else { c.check(check, Relation::Prop)? });
     }
     let constraints = |checks: &[crate::tool::NamedCheck], c: &mut Creator<'_, '_>| -> EvalResult<Box<[CmId]>> {
-        checks.iter().map(|k| c.action(k.expr, Relation::Constraint, label(graph, k.op_def, Some(k.name), k.expr))).collect()
+        checks.iter().map(|k| c.check(k, Relation::Constraint)).collect()
     };
     let action_constraints = constraints(&tool.action_constraints, &mut c)?;
     let model_constraints = constraints(&tool.model_constraints, &mut c)?;
     let implied = |checks: &[crate::tool::NamedCheck], c: &mut Creator<'_, '_>| -> EvalResult<Box<[CmId]>> {
-        checks.iter().map(|k| c.action(k.expr, Relation::Prop, label(graph, k.op_def, Some(k.name), k.expr))).collect()
+        checks.iter().map(|k| c.check(k, Relation::Prop)).collect()
     };
     let implied_inits = implied(&tool.implied_inits, &mut c)?;
     let implied_actions = implied(&tool.implied_actions, &mut c)?;

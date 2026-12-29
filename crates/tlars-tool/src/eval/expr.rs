@@ -125,12 +125,7 @@ impl<'t> Ev<'t> {
             // `evalImplApSubstInKind` from `cm`.
             ExprNode::SubstIn { substs, body, .. } | ExprNode::APSubstIn { substs, body, .. } => {
                 let subst_in = matches!(graph.expr(expr), ExprNode::SubstIn { .. });
-                let mut c1 = c.clone();
-                for (i, sub) in substs.iter().enumerate() {
-                    let cm = if subst_in { self.cm_subst(self.cm, expr, i) } else { self.cm };
-                    let val = self.get_val(sub.expr, c, true, cm);
-                    c1 = c1.cons(SymbolRef::Decl(sub.decl), val);
-                }
+                let c1 = self.subst_context(substs, c, self.cm, subst_in, true);
                 self.eval(*body, &c1, s0, s1, control)
             }
             ExprNode::Numeral { .. } | ExprNode::String { .. } => {
@@ -1293,7 +1288,7 @@ impl<'t> Ev<'t> {
         let graph = &self.tool().graph;
         match graph.expr(expr) {
             ExprNode::SubstIn { substs, body, .. } | ExprNode::APSubstIn { substs, body, .. } => {
-                let c1 = self.subst_context(substs, c, crate::cost::CmId::DO_NOT_RECORD, None);
+                let c1 = self.subst_context(substs, c, crate::cost::CmId::DO_NOT_RECORD, false, false);
                 self.get_var(*body, &c1, cutoff)
             }
             ExprNode::LetIn { defs, body, .. } => {
@@ -1319,7 +1314,7 @@ impl<'t> Ev<'t> {
         let graph = &self.tool().graph;
         match graph.expr(expr) {
             ExprNode::SubstIn { substs, body, .. } | ExprNode::APSubstIn { substs, body, .. } => {
-                let c1 = self.subst_context(substs, c, crate::cost::CmId::DO_NOT_RECORD, None);
+                let c1 = self.subst_context(substs, c, crate::cost::CmId::DO_NOT_RECORD, false, false);
                 self.get_primed_var(*body, &c1, cutoff)
             }
             ExprNode::LetIn { defs, body, .. } => {
@@ -1349,39 +1344,37 @@ impl<'t> Ev<'t> {
 
     /// `getVal` for every substitution, consed over the *outer* context. Under a
     /// `SubstInNode` (`subst_in`) each thunk counts into `cm.getSubst(subst)`, under an
-    /// `APSubstInNode` into `cm` itself.
+    /// `APSubstInNode` into `cm` itself. Only `eval` makes the thunks `cachable`.
     pub(crate) fn subst_context(
         &mut self,
         substs: &[tlars_sany::graph::Subst],
         c: &Ctx,
         cm: crate::cost::CmId,
-        subst_in: Option<ExprId>,
+        subst_in: bool,
+        cachable: bool,
     ) -> Ctx {
         let mut c1 = c.clone();
-        for (i, sub) in substs.iter().enumerate() {
-            let cm = match subst_in {
-                Some(node) => self.cm_subst(cm, node, i),
-                None => cm,
-            };
-            let val = self.get_val(sub.expr, c, false, cm);
+        for sub in substs.iter() {
+            let cm = if subst_in { self.cm_subst(cm, sub.expr) } else { cm };
+            let val = self.get_val(sub.expr, c, cachable, cm);
             c1 = c1.cons(SymbolRef::Decl(sub.decl), val);
         }
         c1
     }
 
-    /// The context under a `Specs.addSubsts` wrapper `w`, which `getInitStates` and
-    /// `getNextStates` bind each time they reach it, counting into `cm.getSubst(subst)`. The
-    /// action's context holds the same bindings already, made without a model when the
-    /// actions were split, so they are bound again only under `-coverage`, where the count
-    /// is the one difference.
-    pub(crate) fn counted_substs(&mut self, w: ExprId, c: &Ctx) -> Ctx {
+    /// The context under a `Specs.addSubsts` wrapper `w`, which `getInitStates`,
+    /// `getNextStates` and `eval` bind each time they reach it, counting into
+    /// `cm.getSubst(subst)`; `cachable` is as in [`Ev::subst_context`]. The action's context
+    /// holds the same bindings already, made without a model when the actions were split, so
+    /// they are bound again only under `-coverage`, where the count is the one difference.
+    pub(crate) fn counted_substs(&mut self, w: ExprId, c: &Ctx, cachable: bool) -> Ctx {
         let tool = self.tool;
         if tool.coverage.is_none() {
             return c.clone();
         }
         match tool.graph().expr(w) {
-            ExprNode::SubstIn { substs, .. } => self.subst_context(substs, c, self.cm, Some(w)),
-            ExprNode::APSubstIn { substs, .. } => self.subst_context(substs, c, self.cm, None),
+            ExprNode::SubstIn { substs, .. } => self.subst_context(substs, c, self.cm, true, cachable),
+            ExprNode::APSubstIn { substs, .. } => self.subst_context(substs, c, self.cm, false, cachable),
             _ => unreachable!("Specs.addSubsts wraps in substitution nodes only"),
         }
     }
