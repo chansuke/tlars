@@ -329,9 +329,9 @@ fn check_value(ev: &mut Ev<'_>, c: &NamedCheck) -> EvalResult<Value> {
     action_record(ev, Some(name), loc, None, &ctx)
 }
 
-/// `constraint2Value` (`:600-606`) for the `OpDefNode` branch, which is the one a cfg
-/// CONSTRAINT or ACTION_CONSTRAINT takes: `RecordValue(OpDefNode)` reports the *definition*'s
-/// location, not the body's.
+/// `constraint2Value` (`:600-606`): `RecordValue(OpDefNode)` reports the *definition*'s
+/// location, not the body's. Under `-coverage`, `CostModelCreator.create` has replaced the
+/// constraint's `OpDefNode` by an `Action`, which reports the body's.
 fn constraint_value(ev: &mut Ev<'_>, c: &NamedCheck) -> EvalResult<Value> {
     let interner = ev.tool().graph().interner();
     interner.ensure(JavaClass::RecordValue);
@@ -339,8 +339,9 @@ fn constraint_value(ev: &mut Ev<'_>, c: &NamedCheck) -> EvalResult<Value> {
         return Err(EvalError::unimplemented("a constraint that is not a named definition (M3 unit 5)".into()));
     };
     let (name, loc) = {
-        let def = ev.tool().graph().op_def(d);
-        (def.name, def.loc)
+        let graph = ev.tool().graph();
+        let def = graph.op_def(d);
+        (def.name, if ev.tool().coverage.is_some() { graph.loc(c.expr) } else { def.loc })
     };
     let location = location_value(ev, loc)?;
     let names = vec![interner.intern("name"), interner.intern("location")];

@@ -524,7 +524,10 @@ impl Creator<'_, '_> {
 
     /// `getCM(act, relation)` of an invariant, an implied predicate or a constraint.
     fn check(&mut self, k: &crate::tool::NamedCheck, relation: Relation) -> EvalResult<CmId> {
-        let label = label(self.ev.tool().graph(), k.op_def, Some(k.name), k.located_at());
+        // `new Action(expr, Context.Empty, odn)`: a constraint goes by its definition's name,
+        // which a cfg `<-` can make another than the name the cfg lists.
+        let name = (relation != Relation::Constraint).then_some(k.name);
+        let label = label(self.ev.tool().graph(), k.op_def, name, k.located_at());
         self.wrapped_action(&k.wraps, k.expr, relation, label)
     }
 
