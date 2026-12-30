@@ -1024,6 +1024,8 @@ impl<'a> ModelChecker<'a> {
             let mut partials = Vec::new();
             let mut ev = self.tool.ev(locals, self.out);
             ev.next_states_of(&cur.state, id, &mut Collect { states: &mut partials })?;
+            // `getNextStates(action, state)` counts all the successors it returns.
+            ev.coverage_generated(id, partials.len() as u64);
             for partial in partials.iter() {
                 // `if (!tool.isGoodState(succState)) return doNextSetErr(curState, succState,
                 // action)`: the checker's report, with no postcondition.
@@ -1037,6 +1039,9 @@ impl<'a> ModelChecker<'a> {
                 if in_model {
                     let fp = ev.fingerprint(succ)?;
                     unseen = self.fpset.put(fp) == crate::fpset::Seen::New;
+                    if unseen {
+                        ev.coverage_distinct(id);
+                    }
                 }
                 if unseen {
                     self.check_invariants(&mut ev, cur, succ, unseen)?;

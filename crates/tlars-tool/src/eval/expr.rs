@@ -92,8 +92,14 @@ impl<'t> Ev<'t> {
     fn eval_node(&mut self, expr: ExprId, c: &Ctx, s0: StateRef<'_>, s1: StateRef<'_>, control: EvalControl) -> EvalResult<Value> {
         self.enter(expr)?;
         let cm = self.cm;
-        let r = self.eval_impl(expr, c, s0, s1, control);
+        let mut r = self.eval_impl(expr, c, s0, s1, control);
         self.cm = cm;
+        // `CallStackTool.eval` returns a copy of a lazy function (`CallStackTool.java:145-146`).
+        if self.locals.call_stack.is_some()
+            && let Ok(Value::FcnLambda(f)) = &mut r
+        {
+            *f = Arc::new(f.call_stack_copy());
+        }
         self.leave(r.as_ref().err().map(|e| &e.kind));
         r
     }
@@ -881,15 +887,11 @@ impl<'t> Ev<'t> {
                     cm: crate::cost::CmCell::of(self.cm),
                 });
                 // The lambda carries its source while `evalAppl` still holds it, so the
-                // eager conversion below wraps a failure; `CallStackTool.eval` then hands
-                // back a fresh copy, which has none.
-                let value = self.set_source(expr, Value::FcnLambda(lambda.clone()));
+                // eager conversion wraps a failure; the copy `eval_node` returns has none.
+                let value = self.set_source(expr, Value::FcnLambda(lambda));
                 if is_fcn_rcd && !recursive && !control.has(EvalControl::KEEP_LAZY) {
-                    let converted = value.to_fcn_rcd(self);
-                    value.clear_source();
-                    return Ok(Value::FcnRcd(converted?.expect("a function lambda converts")));
+                    return Ok(Value::FcnRcd(value.to_fcn_rcd(self)?.expect("a function lambda converts")));
                 }
-                value.clear_source();
                 Ok(value)
             }
             Builtin::Except => {

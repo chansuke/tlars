@@ -594,6 +594,21 @@ impl FcnLambdaValue {
         }
     }
 
+    /// `new FcnLambdaValue(fcn, tool)` (`FcnLambdaValue.java:72-83`), which carries over
+    /// neither the source nor the cost model, so the copy's body counts nowhere.
+    pub(crate) fn call_stack_copy(&self) -> FcnLambdaValue {
+        FcnLambdaValue {
+            params: self.params.clone(),
+            body: self.body,
+            env: self.env.clone(),
+            rec_name: self.rec_name,
+            excepts: self.excepts.clone(),
+            converted: self.converted.clone(),
+            source: Source::none(),
+            cm: crate::cost::CmCell::none(),
+        }
+    }
+
     /// `evalBody(ctx, control)`: the body counts into the function's own model, not into the
     /// caller's (`FcnLambdaValue.java:386-388`).
     fn eval_body(self: &Arc<Self>, ev: &mut Ev<'_>, c1: &Ctx, control: EvalControl) -> EvalResult<Value> {
