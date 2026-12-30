@@ -165,6 +165,11 @@ impl J<FilenameToStream> {
         let f = self.jget().resolve_module(module.as_str());
         f.path.exists() && f.is_library
     }
+
+    /// `new FileInputStream(resolve(name + ".tla", false))`, read to the end.
+    pub(crate) fn read_module(&self, module: &JStr) -> std::io::Result<Vec<u8>> {
+        std::fs::read(self.jget().resolve_module(module.as_str()).path)
+    }
 }
 
 /// `util.NamedInputStream`, with the file's contents read when it is opened.

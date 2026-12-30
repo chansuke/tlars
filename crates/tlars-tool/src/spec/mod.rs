@@ -25,7 +25,7 @@ use crate::value::Value;
 use tlars_msg::{Ec, Report};
 use tlars_sany::Atom;
 use tlars_sany::cfg::{CfgConstant, CfgValue, ModelConfig};
-use tlars_sany::graph::{ExprId, ExprNode, ExprOrOpArg, Level, ModuleNode, OpDefId, OpDefKind, SemanticGraph, SymbolRef};
+use tlars_sany::graph::{ExprId, ExprNode, ExprOrOpArg, Level, ModuleNode, OpDefId, OpDefKind, PossibleFailure, SemanticGraph, SymbolRef};
 
 /// Command-line additions that `ParameterizedSpecObj` folds into the spec.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -179,7 +179,7 @@ pub fn build_tool(input: ToolInput<'_>) -> Result<Tool, SpecError> {
 /// `ExternalModuleTable.getModuleNode(name)`.
 fn module_named<'g>(graph: &'g SemanticGraph, name: &str) -> Option<&'g ModuleNode> {
     let atom = graph.interner().interned(name)?;
-    graph.modules().map(|(_, m)| m).find(|m| m.name == atom)
+    graph.spec_modules().map(|(_, m)| m).find(|m| m.name == atom)
 }
 
 /// `moduleNode.getOpDef(name)` in a module the command line named, with the
@@ -303,7 +303,7 @@ impl CfgBind<'_> {
     /// and TLC does not allow it on a constant declaration.
     fn mod_constants(&mut self, config: &ModelConfig, mvs: &[crate::value::ModelValue]) -> Result<(), SpecError> {
         let graph = self.graph;
-        for (_, m) in graph.modules() {
+        for (_, m) in graph.spec_modules() {
             let module = graph.interner().text(m.name).to_string();
             let Some(lines) = config.mod_constants.get(&module, java_hash(&module)) else { continue };
             let constants = constant_table(lines, mvs)?;
@@ -333,21 +333,7 @@ impl CfgBind<'_> {
         // `tlc2.tool.Action` does load here (measured against TLC, see
         // `fidelity::class_statics`), and tlars has no earlier step that builds an action.
         graph.interner().ensure(tlars_sany::JavaClass::Action);
-        for (_, m) in graph.modules() {
-            let module = graph.interner().text(m.name);
-            for &d in m.op_defs.iter() {
-                let def = graph.op_def(d);
-                let Some(body) = def.body else { continue };
-                let name = graph.interner().text(def.name);
-                let Some(java) = crate::modules::java_override(&module, &name) else { continue };
-                let binding = match crate::modules::NativeId::of_module(&module, &name) {
-                    Some(id) => OpBinding::Native(id),
-                    None => OpBinding::Unimplemented { min_level: java.min_level },
-                };
-                self.bodies[body.index()] = Some(binding.clone());
-                self.defns.insert(def.name, Some(binding));
-            }
-        }
+        java_overrides(graph, graph.spec_modules().map(|(_, m)| m), &mut self.bodies, &mut self.defns);
     }
 
     /// `:608-776`: the `<-` overrides. The right-hand side is looked up in `defns` by its
@@ -400,7 +386,7 @@ impl CfgBind<'_> {
     /// comes from the root module's `defns`.
     fn mod_overrides(&mut self, config: &ModelConfig) -> Result<(), SpecError> {
         let graph = self.graph;
-        for (_, m) in graph.modules() {
+        for (_, m) in graph.spec_modules() {
             let module = graph.interner().text(m.name).to_string();
             let Some(defs) = config.mod_overrides.get(&module, java_hash(&module)) else { continue };
             let mut overridden: Vec<String> = Vec::new();
@@ -432,7 +418,7 @@ impl CfgBind<'_> {
         }
         // `:802-811`: the cfg named a module the spec does not have.
         for (module, _) in config.mod_overrides.elements() {
-            if graph.modules().all(|(_, m)| &*graph.interner().text(m.name) != module) {
+            if graph.spec_modules().all(|(_, m)| &*graph.interner().text(m.name) != module) {
                 return Err(SpecError::Config { ec: Ec::TLC_NO_MODULES, params: vec![module.clone()] });
             }
         }
@@ -457,6 +443,31 @@ impl CfgBind<'_> {
     fn defn_of(&self, rhs: &str) -> Option<OpBinding> {
         let name = self.graph.interner().intern(rhs);
         self.defns.get(&name).cloned().flatten()
+    }
+}
+
+/// The binding of every definition in `modules` that has a Java override, for
+/// `processModuleOverrides`.
+fn java_overrides<'g>(
+    graph: &SemanticGraph,
+    modules: impl Iterator<Item = &'g ModuleNode>,
+    bodies: &mut [Option<OpBinding>],
+    defns: &mut Defns,
+) {
+    for m in modules {
+        let module = graph.interner().text(m.name);
+        for &d in m.op_defs.iter() {
+            let def = graph.op_def(d);
+            let Some(body) = def.body else { continue };
+            let name = graph.interner().text(def.name);
+            let Some(java) = crate::modules::java_override(&module, &name) else { continue };
+            let binding = match crate::modules::NativeId::of_module(&module, &name) {
+                Some(id) => OpBinding::Native(id),
+                None => OpBinding::Unimplemented { min_level: java.min_level },
+            };
+            bodies[body.index()] = Some(binding.clone());
+            defns.insert(def.name, Some(binding));
+        }
     }
 }
 
@@ -696,7 +707,7 @@ fn fold_constant_defns(tool: &mut Tool, defns: &mut Defns, out: &dyn Report) -> 
         })
         .filter(|&m| m != graph.root())
         .collect();
-    for (id, m) in graph.modules() {
+    for (id, m) in graph.spec_modules() {
         if generated.contains(&id) {
             continue;
         }
@@ -970,12 +981,12 @@ fn process_config(
         with_cli.insert(graph.op_def(d).name, Some(OpBinding::Replaced(d)));
         constraint_names.push(graph.interner().text(graph.op_def(d).name).to_string());
     }
-    let defns = &with_cli;
-    let model_constraints = named_checks(&constraint_names, tool, defns, out, "constraint")?;
-    let action_constraints = named_checks(&config.action_constraints, tool, defns, out, "action constraint")?;
+    let mut model_constraints = named_checks(&constraint_names, tool, &with_cli, out, "constraint")?;
+    let mut action_constraints = named_checks(&config.action_constraints, tool, &with_cli, out, "action constraint")?;
     tool.rl_reward = config_rl_reward(config, tool, unprocessed)?;
     tool.periodic = config_periodic(config, tool, unprocessed)?;
-    tool.possible = config_possible(config, tool, defns)?;
+    config_possible(config, tool, &mut with_cli, &mut model_constraints, &mut action_constraints)?;
+    let defns = &with_cli;
     let alias = config_alias(config, tool, defns, out);
     let view = match config_view(config, tool, defns)? {
         None => cli_view(extras, tool)?,
@@ -1728,24 +1739,21 @@ fn named_checks(names: &[String], tool: &Tool, defns: &Defns, out: &dyn Report, 
 /// `processConfigPossible` (`SpecProcessor.java:1763-1892`). Every name must be a 0-arity,
 /// non-temporal definition.
 ///
-/// TLC then writes a `_PossibleModule_<millis>` that EXTENDS the root module and `_Possible`,
-/// runs it through the parser, the semantic analyser and the level checker with every message
-/// suppressed, and wires its `_Track` and `_CheckName` definitions in as constraints and
-/// post-conditions. tlars evaluates those two definitions directly (`Ev::track_possible` and
-/// `Ev::check_possible`), because its semantic graph is frozen before the cfg is processed and
-/// nothing can be added to it.
-///
-/// The shortcut gives up the intern tokens the generated names and `_Possible.tla` consume,
-/// which shift no other string's order relative to another, and the `_PossibleAC_*` entries
-/// TLC appends to `modelConstraints` and `actionConstraints` (`SpecProcessor.java:1864-1883`).
-/// Those are not checked anywhere, but `TLCGet("spec")` names them, so `spec_value` stops
-/// rather than answer with the constraints the cfg wrote on their own.
-fn config_possible(config: &ModelConfig, tool: &Tool, defns: &Defns) -> Result<Box<[PossibleCheck]>, SpecError> {
-    if config.possible.is_empty() {
-        return Ok(Box::new([]));
-    }
+/// The module TLC then generates, which wraps each name in `_Possible!_Track` and
+/// `_Possible!_CheckName`, is in the graph already ([`SemanticGraph::possible`]). Its `_Track`
+/// definitions become constraints and its `_CheckName` definitions post-conditions. It is
+/// built with the spec, so the strings of `_Possible` and its dependencies are interned before
+/// those the constant definitions make, and not after them as in TLC.
+fn config_possible(
+    config: &ModelConfig,
+    tool: &mut Tool,
+    defns: &mut Defns,
+    model_constraints: &mut Vec<NamedCheck>,
+    action_constraints: &mut Vec<NamedCheck>,
+) -> Result<(), SpecError> {
     let graph = tool.graph.clone();
-    let mut checks = Vec::new();
+    let Some(generated) = graph.possible() else { return Ok(()) };
+    let mut predicates = Vec::new();
     for name in &config.possible {
         let fail = |ec: Ec| SpecError::Config { ec, params: vec!["possible".to_string(), name.clone()] };
         match defn_of(defns, &graph, name) {
@@ -1765,13 +1773,43 @@ fn config_possible(config: &ModelConfig, tool: &Tool, defns: &Defns) -> Result<B
                         ],
                     });
                 }
-                let body = graph.op_def(d).body.expect("a user definition has a body");
-                checks.push(PossibleCheck { name: graph.op_def(d).name, expr: body, is_action: graph.op_level(d) > Level::State });
+                predicates.push(d);
             }
             Some(_) => return Err(fail(Ec::TLC_CONFIG_ID_MUST_NOT_BE_CONSTANT)),
         }
     }
-    Ok(checks.into())
+    let ops = match generated {
+        Ok(ops) => ops,
+        Err(PossibleFailure::Message(m)) => {
+            return Err(SpecError::Config { ec: Ec::TLC_PARSING_FAILED2, params: vec![m.clone()] });
+        }
+        Err(PossibleFailure::Cause(cause)) => {
+            return Err(SpecError::FailureWithCause { ec: Ec::TLC_PARSING_FAILED2, cause: cause.clone() });
+        }
+    };
+    // `processModuleOverrides(module, emt)` binds the methods of every module again, so a
+    // cfg's `lhs <- [Mod] rhs` on a definition that has one is lost here.
+    java_overrides(&graph, graph.modules().map(|(_, m)| m), &mut tool.bindings.bodies, defns);
+    let body = |d: OpDefId| graph.op_def(d).body.expect("a user definition has a body");
+    let mut checks = Vec::new();
+    for (&predicate, op) in predicates.iter().zip(ops.iter()) {
+        // State-level predicates are tracked per state, so that a state with no successor
+        // counts; the others per transition.
+        let list = if graph.op_level(predicate) <= Level::State { &mut *model_constraints } else { &mut *action_constraints };
+        let name = graph.op_def(op.track).name;
+        list.push(NamedCheck {
+            name,
+            shown: graph.interner().text(name).to_string().into(),
+            expr: body(op.track),
+            ctx: Ctx::EMPTY,
+            op_def: Some(op.track),
+            internal: false,
+            wraps: Box::new([]),
+        });
+        checks.push(PossibleCheck { name: graph.op_def(predicate).name, predicate: body(predicate), check: body(op.check) });
+    }
+    tool.possible = checks.into();
+    Ok(())
 }
 
 /// `processRLReward` (`SpecProcessor.java:1610-1637`). The name resolves against the

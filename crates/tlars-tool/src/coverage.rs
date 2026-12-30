@@ -11,7 +11,7 @@
 
 use crate::cost::CmId;
 use crate::ctx::{Binding, Ctx};
-use crate::error::{EvalError, EvalResult};
+use crate::error::EvalResult;
 use crate::eval::Ev;
 use crate::eval::expr::{Builtin, Resolved};
 use crate::state::StateRef;
@@ -803,11 +803,6 @@ fn label(graph: &SemanticGraph, op_def: Option<OpDefId>, name: Option<tlars_sany
 pub(crate) fn create(ev: &mut Ev<'_>) -> EvalResult<CostModel> {
     let tool = ev.tool();
     let graph = tool.graph();
-    // `processConfigPossible` wires `_Possible!_Track` in as constraints, which then have
-    // models of their own in the generated module.
-    if !tool.possible.is_empty() {
-        return Err(EvalError::unimplemented("-coverage with _POSSIBLE (M5 unit 7)".into()));
-    }
     let primed = primed_locations(ev)?.iter().map(loc_key).collect();
     let mut c = Creator {
         ev,

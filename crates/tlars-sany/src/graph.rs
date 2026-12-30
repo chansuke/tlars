@@ -9,7 +9,7 @@
 //! - TLC's mutable "tool objects" are *not* here; `tlars-tool` keeps them in side tables.
 
 use crate::{Atom, Interner};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 macro_rules! id {
@@ -331,6 +331,28 @@ pub struct SemanticGraph {
     interner: Arc<Interner>,
     /// What `TLCDebuggerExpression.process` made of each `-inv` expression, in order.
     debugger_exprs: Box<[DebuggerExpr]>,
+    /// What `processConfigPossible` generated; `None` without a `_POSSIBLE` in the cfg.
+    possible: Option<Result<Box<[PossibleOps]>, PossibleFailure>>,
+    /// The module `processConfigPossible` generated and those it loaded for it.
+    late_modules: BTreeSet<ModuleId>,
+}
+
+/// The two definitions `processConfigPossible` generates for one `_POSSIBLE` name.
+#[derive(Clone, Copy, Debug)]
+pub struct PossibleOps {
+    /// `_PossibleAC_<name>_<millis> == _Track(<name>, "<name>")`.
+    pub track: OpDefId,
+    /// `_PossiblePC_<name>_<millis> == _CheckName("<name>")`.
+    pub check: OpDefId,
+}
+
+/// Why `processConfigPossible` has no module.
+#[derive(Clone, Debug)]
+pub enum PossibleFailure {
+    /// `Assert.fail(EC.TLC_PARSING_FAILED2, message)`.
+    Message(String),
+    /// `Assert.fail(EC.TLC_PARSING_FAILED2, exception)`, with the exception's message.
+    Cause(String),
 }
 
 /// One `-inv` expression after `TLCDebuggerExpression.process`.
@@ -358,6 +380,7 @@ pub(crate) struct GraphParts {
     pub(crate) expr_level_params: Vec<Box<[SymbolRef]>>,
     pub(crate) op_levels: Vec<Level>,
     pub(crate) body_arg_images: BTreeMap<ExprId, Arc<str>>,
+    pub(crate) late_modules: BTreeSet<ModuleId>,
 }
 
 impl SemanticGraph {
@@ -370,8 +393,29 @@ impl SemanticGraph {
         self.debugger_exprs = exprs.into();
     }
 
+    /// The operators generated for the cfg's `_POSSIBLE` names, in cfg order.
+    pub fn possible(&self) -> Option<&Result<Box<[PossibleOps]>, PossibleFailure>> {
+        self.possible.as_ref()
+    }
+
+    pub(crate) fn set_possible(&mut self, possible: Option<Result<Box<[PossibleOps]>, PossibleFailure>>) {
+        self.possible = possible;
+    }
+
     pub(crate) fn from_parts(parts: GraphParts, root: ModuleId, interner: Arc<Interner>) -> SemanticGraph {
-        let GraphParts { modules, op_defs, decls, params, thms, exprs, expr_levels, expr_level_params, op_levels, body_arg_images } = parts;
+        let GraphParts {
+            modules,
+            op_defs,
+            decls,
+            params,
+            thms,
+            exprs,
+            expr_levels,
+            expr_level_params,
+            op_levels,
+            body_arg_images,
+            late_modules,
+        } = parts;
         SemanticGraph {
             modules,
             op_defs,
@@ -386,6 +430,8 @@ impl SemanticGraph {
             root,
             interner,
             debugger_exprs: Box::new([]),
+            possible: None,
+            late_modules,
         }
     }
 
@@ -403,6 +449,11 @@ impl SemanticGraph {
     /// follow.
     pub fn modules(&self) -> impl Iterator<Item = (ModuleId, &ModuleNode)> {
         self.modules.iter().enumerate().map(|(i, m)| (ModuleId::new(i as u32), m))
+    }
+    /// [`Self::modules`] without those `processConfigPossible` adds, which TLC has not loaded
+    /// yet while it binds the cfg's constants and folds the constant definitions.
+    pub fn spec_modules(&self) -> impl Iterator<Item = (ModuleId, &ModuleNode)> {
+        self.modules().filter(|(id, _)| !self.late_modules.contains(id))
     }
     /// Arena sizes, for tables indexed by id.
     pub fn op_def_count(&self) -> usize {

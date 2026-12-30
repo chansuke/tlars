@@ -31,7 +31,6 @@ use crate::state::{PartialState, State};
 use crate::tool::{CheckId, CounterExampleDef, ImpliedAction, ImpliedInit, Invariant, Tool};
 use crate::value::Value;
 use tlars_msg::{Ec, Report};
-use tlars_sany::Atom;
 use tlars_sany::graph::ExprId;
 
 /// `EvalControl` bit flags (`Clear`, `KeepLazy`, `Primed`, `Enabled`, `Init`).
@@ -386,7 +385,6 @@ impl<'t> Ev<'t> {
                 return Ok(false);
             }
         }
-        self.track_possible(false, crate::state::StateRef::Full(s), crate::state::StateRef::Empty)?;
         Ok(true)
     }
     /// `isInModel(constraint, state)` for the `i`th CONSTRAINT: a rejection counts as an
@@ -409,7 +407,6 @@ impl<'t> Ev<'t> {
                 return Ok(false);
             }
         }
-        self.track_possible(true, crate::state::StateRef::Full(s0), crate::state::StateRef::Full(s1))?;
         Ok(true)
     }
     /// `isInActions(constraint, s1, s2)` for the `i`th ACTION_CONSTRAINT.
@@ -615,100 +612,6 @@ impl<'t> Ev<'t> {
         let cm = self.tool.coverage.as_ref().map_or(crate::cost::CmId::DO_NOT_RECORD, |m| m.implied_inits[id.index()]);
         self.is_valid_in(check, crate::state::StateRef::Full(s), crate::state::StateRef::Empty, cm)
     }
-    /// `_Possible!_Track(expr, name)` for the constraints `processConfigPossible` wires in
-    /// after the cfg's own (`_Possible.tla`): evaluate the predicate and record it in the
-    /// `s:_possible` register, raising the count when it holds and registering a zero the
-    /// first time it does not. It always answers TRUE, so a `_POSSIBLE` predicate never
-    /// narrows the state space.
-    fn track_possible(&mut self, is_action: bool, s0: crate::state::StateRef<'_>, s1: crate::state::StateRef<'_>) -> EvalResult<()> {
-        for i in 0..self.tool.possible.len() {
-            let (name, expr, wanted) = {
-                let check = &self.tool.possible[i];
-                (check.name, check.expr, check.is_action)
-            };
-            if wanted != is_action {
-                continue;
-            }
-            let held = match self.eval(expr, &Ctx::EMPTY, s0, s1, EvalControl::CLEAR)? {
-                Value::Bool(b) => b,
-                // `IF b THEN .. ELSE ..` inside `_Track` on a non-boolean raises an
-                // `EvalException` that names the generated module's IF, which tlars has no
-                // syntax for.
-                v => {
-                    let what = format!("a _POSSIBLE predicate that is not a boolean but a {} (M3 unit 5)", v.kind_string());
-                    return Err(crate::error::EvalError::unimplemented(what));
-                }
-            };
-            let mut counts = self.possible_counts()?;
-            match counts.iter_mut().find(|(n, _)| *n == name) {
-                // `[old EXCEPT ![name] = @ + 1]`, which keeps the domain order.
-                Some(slot) if held => slot.1 = slot.1.wrapping_add(1),
-                // `old @@ (name :> 0)` on a name already there changes nothing: `@@` keeps
-                // the left function's value, so a witnessed count never falls back to zero.
-                Some(_) => {}
-                // `old @@ (name :> 1)` / `old @@ (name :> 0)` appends.
-                None => counts.push((name, i32::from(held))),
-            }
-            self.put_possible_counts(counts)?;
-        }
-        Ok(())
-    }
-
-    /// `TLCGetOrDefault("s:_possible", <<>>)` decoded: the names `_Track` has seen and their
-    /// counts, in the order `@@` appended them. An unset register is the empty tuple, whose
-    /// DOMAIN is empty.
-    ///
-    /// A spec can write the register itself. A non-empty tuple there gives `_Track` an
-    /// integer interval as `DOMAIN old`, so `name \in DOMAIN old` fails; TLC's error carries
-    /// a fingerprint stack trace through the expressions of `_Possible` and of the module it
-    /// generated, which the shortcut has no nodes for. The run stops instead of guessing it.
-    pub(crate) fn possible_counts(&mut self) -> EvalResult<Vec<(Atom, i32)>> {
-        // `TLCGetOrDefault` itself, which fails under `-dfid` before the first level.
-        if self.dfid_has_no_worker() {
-            let npe = crate::modules::tlc_ext::no_dfid_worker();
-            return Err(crate::modules::wrap_method(self, "TLCExt", "TLCGetOrDefault", npe));
-        }
-        let stored = self.registers()?.get_named(self.possible_register());
-        match stored {
-            None => Ok(Vec::new()),
-            Some(Value::Tuple(t)) if t.elems.is_empty() => Ok(Vec::new()),
-            Some(Value::Tuple(_)) => Err(crate::error::EvalError::unimplemented(
-                "a _POSSIBLE register a spec overwrote with a non-empty tuple, whose DOMAIN is an integer interval (M3 unit 5)".into(),
-            )),
-            Some(Value::FcnRcd(fcn)) => {
-                let (domain, values) = fcn.snapshot();
-                let Some(domain) = domain else {
-                    return Err(crate::error::EvalError::unimplemented(
-                        "a _POSSIBLE register holding a function over an interval (M3 unit 5)".into(),
-                    ));
-                };
-                let mut out = Vec::with_capacity(values.len());
-                for (d, v) in domain.iter().zip(values.iter()) {
-                    match (d, v) {
-                        (Value::Str(n), Value::Int(c)) => out.push((*n, *c)),
-                        _ => {
-                            return Err(crate::error::EvalError::unimplemented(
-                                "a _POSSIBLE register a spec overwrote with something other than a record of counts (M3 unit 5)".into(),
-                            ));
-                        }
-                    }
-                }
-                Ok(out)
-            }
-            Some(_) => Err(crate::error::EvalError::unimplemented(
-                "a _POSSIBLE register a spec overwrote with something other than a record of counts (M3 unit 5)".into(),
-            )),
-        }
-    }
-
-    /// `TLCSet("s:_possible", ..)`, which with one worker writes the single register bank.
-    fn put_possible_counts(&mut self, counts: Vec<(Atom, i32)>) -> EvalResult<()> {
-        let value = possible_record(counts);
-        let key = self.possible_register();
-        self.registers()?.set_named(key, value);
-        Ok(())
-    }
-
     /// The register bank of the worker evaluating (`IdThread.localValues` and its named
     /// registers). A `DFIDModelChecker` has no worker while it computes the initial states,
     /// and starts a new one with empty registers for every level ([`Tool::start_dfid_worker`]).
@@ -726,59 +629,13 @@ impl<'t> Ev<'t> {
         self.tool.dfid_no_worker.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    /// `_Possible.KEY`, the one named register `_Track` and `_Counts` share.
-    fn possible_register(&self) -> Atom {
-        self.tool.graph.interner().intern("s:_possible")
-    }
-
-    /// `_Possible!_CheckName(name)` for each `_POSSIBLE` predicate, which
-    /// `getPostConditionSpecs()` puts ahead of the cfg's own POSTCONDITIONs. The first
-    /// predicate the run never witnessed prints the whole count record and stops the loop,
-    /// so only one is ever named.
-    fn check_possible(&mut self) -> Result<(), (tlars_msg::Ec, Vec<String>)> {
-        if self.tool.possible.is_empty() {
-            return Ok(());
-        }
-        let graph = &self.tool().graph;
-        for i in 0..self.tool.possible.len() {
-            let (name, expr) = {
-                let check = &self.tool.possible[i];
-                (check.name, check.expr)
-            };
-            // `_Counts`, which merges every worker's register; with one worker it is that
-            // register, rebuilt as `new FcnRcdValue(domain, values, false)`.
-            let counts = match self.possible_counts() {
-                Ok(counts) => counts,
-                Err(e) => return Err((Ec::GENERAL, vec![e.into_data().message])),
-            };
-            if counts.iter().any(|(n, c)| *n == name && *c != 0) {
-                continue;
-            }
-            // `PrintT(counts) /\ FALSE`.
-            if let Err(e) = crate::modules::tlc::print_t(self, &[possible_record(counts)]) {
-                return Err((Ec::GENERAL, vec![e.into_data().message]));
-            }
-            let shown = graph.expr_tlc_text(expr);
-            let name = graph.interner().text(name).to_string();
-            return Err((Ec::TLC_POSSIBLE_UNWITNESSED, vec![name, shown]));
-        }
-        Ok(())
-    }
-
-    /// `Tool.checkPostConditionWithContext` (`Tool.java:3681-3712`): each POSTCONDITION is a
+    /// `Tool.checkPostConditionWithContext` (`Tool.java:3681-3712`): each postcondition is a
     /// constant-level predicate, and the first one that is false or fails stops the loop.
-    /// `Err` is what `MP.printError` is given; the caller decides whether that code becomes
-    /// the run's.
+    /// `getPostConditionSpecs()` orders them: the command line's, the `_POSSIBLE` checks, the
+    /// cfg's. `Err` is what `MP.printError` is given; the caller decides whether that code
+    /// becomes the run's.
     pub fn check_postconditions(&mut self, counter_example: Option<Value>) -> Result<(), (tlars_msg::Ec, Vec<String>)> {
         debug_assert!(self.postcondition_exception(false).is_none(), "the caller catches the lookup's exception first");
-        self.check_named_postconditions(true, &counter_example)?;
-        self.check_possible()?;
-        self.check_named_postconditions(false, &counter_example)
-    }
-
-    /// The postconditions `-postCondition`/`-dumpTrace` gave (`cli`) or the cfg's.
-    fn check_named_postconditions(&mut self, cli: bool, counter_example: &Option<Value>) -> Result<(), (tlars_msg::Ec, Vec<String>)> {
-        let counter_example = counter_example.clone();
         // `Context.Empty.cons(getCounterExampleDef(), value)`
         // (`Tool.checkPostConditionWithCounterExample`), which every POSTCONDITION is
         // evaluated under. With no counterexample, or with no `TLCExt!CounterExample` in the
@@ -788,18 +645,20 @@ impl<'t> Ev<'t> {
             _ => Ctx::EMPTY,
         };
         let graph = &self.tool().graph;
-        let count = if cli { self.tool.cli_postconditions.len() } else { self.tool.postconditions.len() };
-        for i in 0..count {
+        let named = |pc: &crate::tool::NamedCheck| (pc.name, pc.expr, pc.expr, Ec::TLC_POSTCONDITION_FALSE);
+        let possible = |pc: &crate::tool::PossibleCheck| (pc.name, pc.check, pc.predicate, Ec::TLC_POSSIBLE_UNWITNESSED);
+        let checks: Vec<_> = (self.tool.cli_postconditions.iter().map(named))
+            .chain(self.tool.possible.iter().map(possible))
+            .chain(self.tool.postconditions.iter().map(named))
+            .collect();
+        for (name, expr, shown, when_false) in checks {
             // `isValid(pc.pred, ctxt)` evaluates in `ctxt`, not in the Action's own context,
             // which `getPostConditionSpecs` leaves empty anyway.
-            let (expr, ctx, name) = {
-                let pc = if cli { &self.tool.cli_postconditions[i] } else { &self.tool.postconditions[i] };
-                (pc.expr, bound.clone(), graph.interner().text(pc.name).to_string())
-            };
-            let shown = graph.expr_tlc_text(expr);
-            match self.is_valid_const(expr, &ctx) {
+            let name = graph.interner().text(name).to_string();
+            let shown = graph.expr_tlc_text(shown);
+            match self.is_valid_const(expr, &bound) {
                 Ok(true) => {}
-                Ok(false) => return Err((Ec::TLC_POSTCONDITION_FALSE, vec![name, shown])),
+                Ok(false) => return Err((when_false, vec![name, shown])),
                 // `catch (Exception e)`, which a `java.lang.Error` escapes.
                 Err(e) if matches!(e.kind, crate::error::EvalErrorKind::StackOverflow | crate::error::EvalErrorKind::Assertion) => {
                     let what = "a java.lang.Error raised while a POSTCONDITION is evaluated (M3)";
@@ -1225,11 +1084,4 @@ impl<'t> Ev<'t> {
             params: Vec::new(),
         })
     }
-}
-
-/// The `s:_possible` register's value and what `_Possible!_Counts` returns:
-/// `new FcnRcdValue(domain, values, false)` over the tracked names.
-pub(crate) fn possible_record(counts: Vec<(Atom, i32)>) -> Value {
-    let (domain, values): (Vec<Value>, Vec<Value>) = counts.into_iter().map(|(n, c)| (Value::Str(n), Value::Int(c))).unzip();
-    Value::FcnRcd(Value::fcn_rcd_arc(domain, values, false))
 }
