@@ -589,17 +589,14 @@ impl Creator<'_, '_> {
                 Ok(())
             }
             ExprNode::LetIn { defs, context, body, .. } => {
-                let (defs, body) = (defs.clone(), *body);
-                let Some(context) = context.clone() else {
-                    return Err(EvalError::unimplemented("-coverage of a LET whose context holds a non-definition (M5 unit 7)".into()));
-                };
+                let (defs, context, body) = (defs.clone(), context.clone(), *body);
                 for &d in defs.iter() {
                     if let Some(b) = graph.op_def(d).body {
                         self.let_ins.insert(b, body);
                     }
                 }
-                for &d in context.iter() {
-                    self.walk_op_def(d)?;
+                for &s in context.iter() {
+                    self.walk_symbol(s)?;
                 }
                 self.walk_expr(body)
             }

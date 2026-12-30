@@ -216,34 +216,24 @@ impl Freezer {
         Ok(id)
     }
 
-    /// The definitions in the LET's `Context`, in its Hashtable enumeration order, which is
-    /// the order `LetInNode.walkGraph` visits them in. `None` when the context holds a symbol
-    /// other than a definition.
-    fn let_context(
-        &mut self,
-        e: &J<SemanticNodeObj>,
-        lets: &[J<SemanticNodeObj>],
-        defs: &[graph::OpDefId],
-    ) -> JResult<Option<Box<[graph::OpDefId]>>> {
+    /// The symbols in the LET's `Context`, in its Hashtable enumeration order, which is the
+    /// order `LetInNode.walkGraph` visits them in.
+    fn let_context(&mut self, e: &J<SemanticNodeObj>, lets: &[J<SemanticNodeObj>], defs: &[graph::OpDefId]) -> JResult<Box<[SymbolRef]>> {
         let context = e.jread(|o| o.LetInNode_context().clone());
         let pairs = context.content()?;
         let mut out = Vec::new();
         while pairs.hasMoreElements() {
             let info = pairs.nextElement().jread(|o| o.info.clone());
             match lets.iter().position(|d| d.same(&info)) {
-                Some(i) => out.push(defs[i]),
-                // A LET that instantiates a module holds the instance's definitions too, and
-                // the instance's own `I`, which has no parameters and no body, so
-                // `OpDefNode.walkGraph` visits nothing under it.
-                None if class(&info) == "OpDefNode" => {
-                    if info.getKind()? != super::generated::ASTConstants::ModuleInstanceKind {
-                        out.push(self.op_def(&info)?);
-                    }
-                }
-                None => return Ok(None),
+                Some(i) => out.push(SymbolRef::OpDef(defs[i])),
+                // A LET that instantiates a module holds the instance's own `I`, which has no
+                // parameters and no body, so `OpDefNode.walkGraph` visits nothing under it.
+                None if class(&info) == "OpDefNode" && info.getKind()? == super::generated::ASTConstants::ModuleInstanceKind => {}
+                // It holds the instance's definitions, theorems and assumptions too.
+                None => out.push(self.symbol(&info)?),
             }
         }
-        Ok(Some(out.into()))
+        Ok(out.into())
     }
 
     fn thm(&mut self, t: &J<SemanticNodeObj>) -> JResult<graph::ThmId> {
