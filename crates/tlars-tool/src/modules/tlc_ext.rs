@@ -741,11 +741,11 @@ pub(crate) fn no_dfid_worker() -> EvalError {
 /// `TLCExt.tlcGetOrDefault(vidx, defVal)` (`:425-460`), a copy of `TLCGetSet`'s register
 /// reads with every failure replaced by the default: a non-negative or negative integer
 /// index, a `"s:"`-prefixed name, or anything else all answer `defVal` when there is nothing
-/// stored. The registers live in the worker threads and in the checker, so with neither —
-/// during `processConstantDefns` — every read answers the default.
+/// stored. The registers live in the worker threads, the checker and the simulator, so with
+/// none of them — during `processConstantDefns` — every read answers the default.
 pub(crate) fn tlc_get_or_default(ev: &mut Ev<'_>, a: &[Value]) -> EvalResult<Value> {
     let default = a[1].clone();
-    if ev.tool().main_checker().is_none() {
+    if ev.tool().main_checker().is_none() && ev.tool().simulator().is_none() {
         return Ok(default);
     }
     let stored = match a[0] {
