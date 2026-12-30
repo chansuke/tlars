@@ -228,8 +228,7 @@ pub enum ExprNode {
     LetIn {
         defs: Box<[OpDefId]>,
         /// The LET's `Context` in Hashtable order, which `walkGraph` follows (coverage).
-        /// `None` when it holds a symbol other than a definition.
-        context: Option<Box<[OpDefId]>>,
+        context: Box<[SymbolRef]>,
         body: ExprId,
         loc: Loc,
     },

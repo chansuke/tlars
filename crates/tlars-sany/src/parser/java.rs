@@ -479,6 +479,10 @@ impl Object {
         if let Some(o) = (&v as &dyn Any).downcast_ref::<J<Object>>() {
             return o.clone();
         }
+        // Boxing an `int` makes an `Integer`, equal to any other `Integer` of that value.
+        if let Some(i) = (&v as &dyn Any).downcast_ref::<i32>() {
+            return Object::of(JInteger::of(*i));
+        }
         fn string_of<T: JValue>(a: &dyn Any) -> String {
             a.downcast_ref::<T>().expect("boxed type").object_string()
         }
