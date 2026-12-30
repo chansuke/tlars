@@ -342,7 +342,11 @@ fn read_config(session: &Session<'_>, user_dir: Option<&Path>, library_paths: &[
             let params = params.iter().map(String::as_str).collect::<Vec<_>>();
             Err(Exit::Returned(out.runtime_exception(code, &params)))
         }
-        Err(tlars_sany::cfg::CfgError::JavaNumberFormat { .. }) => todo!("M3: the uncaught NumberFormatException"),
+        Err(tlars_sany::cfg::CfgError::JavaNumberFormat { image }) => {
+            let message = tlars_java::NumberFormatError { input: image }.message();
+            let body = tlars_msg::unexpected_exception("java.lang.NumberFormatException", &message);
+            Err(Exit::Returned(out.error(Ec::GENERAL, &[&body])))
+        }
     }
 }
 
