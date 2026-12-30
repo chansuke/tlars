@@ -157,7 +157,7 @@ fn split_appl(ev: &mut Ev<'_>, pred: ExprId, c: &Ctx, name: Option<OpDefId>, out
                 if constant_args {
                     let params = graph.op_def(d).params.clone();
                     let body = graph.op_def(d).body.expect("a user definition has a body");
-                    let evaluated = (|| {
+                    let split_body = (|| {
                         let mut c1 = c.clone();
                         for (&p, a) in params.iter().zip(args.iter()) {
                             // `this.eval(args[i], con, TLCState.Empty, cm)`, which for an
@@ -165,11 +165,12 @@ fn split_appl(ev: &mut Ev<'_>, pred: ExprId, c: &Ctx, name: Option<OpDefId>, out
                             let v = ev.eval_arg(*a, c, StateRef::Empty, StateRef::Empty, EvalControl::CLEAR)?;
                             c1 = c1.cons(SymbolRef::Param(p), v);
                         }
-                        Ok::<Ctx, crate::error::EvalError>(c1)
+                        split(ev, body, &c1, Some(d), out, is_init)
                     })();
-                    // `catch (Throwable e) { /*SKIP*/ }`: a failure falls through to one action.
-                    if let Ok(c1) = evaluated {
-                        return split(ev, body, &c1, Some(d), out, is_init);
+                    // `catch (Throwable e) { /*SKIP*/ }`: a failure, also one while splitting the
+                    // body, falls through to one action. What the body gave before it stays.
+                    if split_body.is_ok() {
+                        return Ok(());
                     }
                 }
             }
