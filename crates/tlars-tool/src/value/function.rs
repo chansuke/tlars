@@ -117,7 +117,7 @@ impl Value {
             // `TupleValue.toFcnRcd` and `RecordValue.toFcnRcd` count the elements into the
             // value's model, which the function takes.
             Value::Tuple(t) => {
-                let iv = IntervalValue { lo: 1, hi: t.elems.len() as i32 };
+                let iv = IntervalValue::new(1, t.elems.len() as i32);
                 let f = Value::fcn_rcd_interval_arc(iv, t.elems.to_vec());
                 ev.cm_add_secondary(t.cm.get(), t.elems.len() as u64);
                 f.cm.set(t.cm.get());
@@ -206,7 +206,7 @@ impl Value {
 
     fn get_domain_inner(&self, ev: &mut Ev<'_>) -> EvalResult<Value> {
         match self {
-            Value::Tuple(t) => Ok(Value::Interval(IntervalValue { lo: 1, hi: t.elems.len() as i32 })),
+            Value::Tuple(t) => Ok(Value::Interval(IntervalValue::new(1, t.elems.len() as i32))),
             // The unsorted snapshot's names, so the domain is normalised exactly when the
             // record is (`RecordValue.java:543-557`).
             Value::Record(r) => {

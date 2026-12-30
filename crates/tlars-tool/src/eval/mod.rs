@@ -1184,7 +1184,7 @@ impl<'t> Ev<'t> {
     /// `setSource(expr, value)` (`Tool.java:2859`): `FastTool` discards it and only
     /// `CallStackTool` records it, so a value carries its creating expression exactly while
     /// the nested-expression stack is being recorded.
-    pub(crate) fn set_source(&self, expr: ExprId, value: crate::value::Value) -> crate::value::Value {
+    pub(crate) fn set_source(&self, expr: ExprId, mut value: crate::value::Value) -> crate::value::Value {
         if self.locals.call_stack.is_some() {
             value.set_source(expr);
         }

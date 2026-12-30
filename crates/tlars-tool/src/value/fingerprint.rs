@@ -231,9 +231,9 @@ mod tests {
         let record = |names: &[&str], values: Vec<Value>| {
             Value::Record(Value::record_arc(names.iter().map(|n| atom(ev, n)).collect(), values, false))
         };
-        let interval = |lo, hi| Value::Interval(IntervalValue { lo, hi });
+        let interval = |lo, hi| Value::Interval(IntervalValue::new(lo, hi));
         let fcn = |domain, values, is_norm| Value::FcnRcd(Value::fcn_rcd_arc(domain, values, is_norm));
-        let fcn_interval = |lo, hi, values| Value::FcnRcd(Value::fcn_rcd_interval_arc(IntervalValue { lo, hi }, values));
+        let fcn_interval = |lo, hi, values| Value::FcnRcd(Value::fcn_rcd_interval_arc(IntervalValue::new(lo, hi), values));
         let mut values = vec![
             Value::Bool(true),
             Value::Bool(false),
