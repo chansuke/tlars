@@ -194,6 +194,8 @@ impl ModelValue {
 pub struct IntervalValue {
     pub(crate) lo: i32,
     pub(crate) hi: i32,
+    /// `Value.source` as [`Source`] stores it, not shared: a copy keeps its own.
+    source: u32,
 }
 
 /// The longest object array HotSpot allocates: `new Object[n]` for a larger `n` throws
@@ -203,6 +205,10 @@ pub struct IntervalValue {
 const MAX_ARRAY_LENGTH: i32 = i32::MAX - 2;
 
 impl IntervalValue {
+    pub(crate) fn new(lo: i32, hi: i32) -> IntervalValue {
+        IntervalValue { lo, hi, source: NO_SOURCE }
+    }
+
     /// `IntervalValue.size()` (`IntervalValue.java:120-137`): counted in `long`, so an
     /// interval of more than `Integer.MAX_VALUE` elements fails instead of wrapping.
     pub(crate) fn size(&self, ev: &mut Ev<'_>) -> EvalResult<i32> {
@@ -512,12 +518,13 @@ impl Value {
             Value::SetCup(v) | Value::SetCap(v) | Value::SetDiff(v) => v.source.get(),
             Value::SetPred(v) => v.source.get(),
             Value::FcnLambda(v) => v.source.get(),
+            Value::Interval(v) => (v.source != NO_SOURCE).then(|| ExprId::from_index(v.source)),
             _ => None,
         }
     }
 
     /// `Value.setSource(node)`, which only `CallStackTool` calls.
-    pub(crate) fn set_source(&self, expr: ExprId) {
+    pub(crate) fn set_source(&mut self, expr: ExprId) {
         match self {
             Value::Tuple(v) => v.source.set(expr),
             Value::Record(v) => v.source.set(expr),
@@ -530,6 +537,7 @@ impl Value {
             Value::SetCup(v) | Value::SetCap(v) | Value::SetDiff(v) => v.source.set(expr),
             Value::SetPred(v) => v.source.set(expr),
             Value::FcnLambda(v) => v.source.set(expr),
+            Value::Interval(v) => v.source = expr.index() as u32,
             _ => {}
         }
     }
@@ -1205,7 +1213,7 @@ mod tests {
 
         assert!(matches!(Value::Int(i32::MIN).clone(), Value::Int(i32::MIN)));
         assert!(matches!(Value::Undef.clone(), Value::Undef));
-        let interval = Value::Interval(IntervalValue { lo: -1, hi: 7 });
-        assert!(matches!(interval.clone(), Value::Interval(IntervalValue { lo: -1, hi: 7 })));
+        let interval = Value::Interval(IntervalValue::new(-1, 7));
+        assert!(matches!(interval.clone(), Value::Interval(IntervalValue { lo: -1, hi: 7, .. })));
     }
 }

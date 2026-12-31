@@ -269,6 +269,7 @@ fn check_load(golden: &Path, root: &Path) {
             interner: interner.clone(),
             extra_root_extends: &[],
             debugger_exprs: &[],
+            possible: &[],
             suppressed_codes: &[],
             messages_as_errors: &[],
             host: support::test_host(),

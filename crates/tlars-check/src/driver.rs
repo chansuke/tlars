@@ -174,6 +174,7 @@ fn load_tool(session: &Session<'_>) -> Result<tlars_tool::Tool, Exit> {
             interner: session.interner.clone(),
             extra_root_extends: &extra_root_extends,
             debugger_exprs: &debugger_exprs,
+            possible: &config.possible,
             suppressed_codes: &session.options.sany_suppressed,
             messages_as_errors: &session.options.sany_messages_as_errors,
             host: tlars_sany::Host { clock: session.env.clock, temp_dir: session.env.temp_dir.clone(), pid: session.env.pid },

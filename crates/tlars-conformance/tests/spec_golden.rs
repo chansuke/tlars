@@ -123,7 +123,12 @@ fn run_tlars_in(case: &str, scratch: &str) -> (i32, String, bool) {
                 stdout: Box::new(captured),
                 stderr: Box::new(std::io::sink()),
                 stdin: Box::new(std::io::empty()),
-                env: tlars_check::Env::hermetic(),
+                // A time of thirteen digits, as in the recordings: the modules TLC generates
+                // have it in the names of their definitions, which shifts the columns.
+                env: tlars_check::Env {
+                    clock: tlars_check::Clock::Fixed { epoch_millis: 1_700_000_000_000, utc_offset_minutes: 0 },
+                    ..tlars_check::Env::hermetic()
+                },
                 unimplemented: Some(announced),
             })
         })

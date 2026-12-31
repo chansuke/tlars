@@ -407,7 +407,7 @@ impl In<'_> {
         }
         if kind == ValueKind::Interval as u8 {
             let (lo, hi) = (self.int()?, self.int()?);
-            return Ok(Value::Interval(super::IntervalValue { lo, hi }));
+            return Ok(Value::Interval(super::IntervalValue::new(lo, hi)));
         }
         if kind == ValueKind::Record as u8 {
             // `RecordValue.createFromExternal` is a static of the class, so the class
@@ -438,7 +438,7 @@ impl In<'_> {
                 for _ in 0..len {
                     values.push(self.value(ev)?);
                 }
-                Value::FcnRcd(Value::fcn_rcd_interval_arc(super::IntervalValue { lo, hi }, values))
+                Value::FcnRcd(Value::fcn_rcd_interval_arc(super::IntervalValue::new(lo, hi), values))
             } else {
                 let (mut domain, mut values) = (Vec::new(), Vec::new());
                 for _ in 0..len {
@@ -609,9 +609,9 @@ mod tests {
         let atom = |t: &str| ev.tool().graph().interner().intern(t);
         let record =
             |names: &[&str], values: Vec<Value>| Value::Record(Value::record_arc(names.iter().map(|n| atom(n)).collect(), values, false));
-        let interval = |lo, hi| Value::Interval(IntervalValue { lo, hi });
+        let interval = |lo, hi| Value::Interval(IntervalValue::new(lo, hi));
         let fcn = |domain, values, is_norm| Value::FcnRcd(Value::fcn_rcd_arc(domain, values, is_norm));
-        let fcn_interval = |lo, hi, values| Value::FcnRcd(Value::fcn_rcd_interval_arc(IntervalValue { lo, hi }, values));
+        let fcn_interval = |lo, hi, values| Value::FcnRcd(Value::fcn_rcd_interval_arc(IntervalValue::new(lo, hi), values));
         if kind == "raw" {
             return vec![
                 record(&["zz", "aa"], vec![int(1), int(2)]),

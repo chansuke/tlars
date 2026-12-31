@@ -329,9 +329,9 @@ fn check_value(ev: &mut Ev<'_>, c: &NamedCheck) -> EvalResult<Value> {
     action_record(ev, Some(name), loc, None, &ctx)
 }
 
-/// `constraint2Value` (`:600-606`) for the `OpDefNode` branch, which is the one a cfg
-/// CONSTRAINT or ACTION_CONSTRAINT takes: `RecordValue(OpDefNode)` reports the *definition*'s
-/// location, not the body's.
+/// `constraint2Value` (`:600-606`): `RecordValue(OpDefNode)` reports the *definition*'s
+/// location, not the body's. Under `-coverage`, `CostModelCreator.create` has replaced the
+/// constraint's `OpDefNode` by an `Action`, which reports the body's.
 fn constraint_value(ev: &mut Ev<'_>, c: &NamedCheck) -> EvalResult<Value> {
     let interner = ev.tool().graph().interner();
     interner.ensure(JavaClass::RecordValue);
@@ -339,8 +339,9 @@ fn constraint_value(ev: &mut Ev<'_>, c: &NamedCheck) -> EvalResult<Value> {
         return Err(EvalError::unimplemented("a constraint that is not a named definition (M3 unit 5)".into()));
     };
     let (name, loc) = {
-        let def = ev.tool().graph().op_def(d);
-        (def.name, def.loc)
+        let graph = ev.tool().graph();
+        let def = graph.op_def(d);
+        (def.name, if ev.tool().coverage.is_some() { graph.loc(c.expr) } else { def.loc })
     };
     let location = location_value(ev, loc)?;
     let names = vec![interner.intern("name"), interner.intern("location")];
@@ -416,16 +417,6 @@ pub(crate) fn unknown_action_value(ev: &mut Ev<'_>) -> EvalResult<Value> {
 /// `TLCGet("spec")` (`TLCGetSet.java:320-377`). PROPERTY fills `impliedinits`,
 /// `impliedactions` and `impliedtemporals`.
 fn spec_value(ev: &mut Ev<'_>) -> EvalResult<Value> {
-    // `processConfigPossible` appends the `_Track` wrappers of the generated module to
-    // `modelConstraints` and `actionConstraints` (`SpecProcessor.java:1864-1883`), so they
-    // are among the constraints this record names. tlars evaluates `_Track` directly and
-    // generates no module, and the names TLC would print carry the millisecond the module
-    // was named after, so there is nothing to answer with here.
-    if !ev.tool().possible.is_empty() {
-        return Err(EvalError::unimplemented(
-            "TLCGet(\"spec\") for a cfg with _POSSIBLE, whose constraints name the generated module (M3 unit 5)".into(),
-        ));
-    }
     let set = |elems: Vec<Value>| Value::set_enum_of(elems, false);
     let inits = ev.tool().init_actions().iter().map(|a| spec_action_value(ev, a)).collect::<EvalResult<Vec<_>>>();
     let inits = set(inits?);

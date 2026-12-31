@@ -68,20 +68,15 @@ impl NamedCheck {
     }
 }
 
-/// One cfg `_POSSIBLE` predicate. TLC witnesses it by generating a module that wraps the
-/// predicate in `_Possible!_Track` and wires that in as a constraint, then checks
-/// `_Possible!_CheckName` as a post-condition (`SpecProcessor.processConfigPossible`,
-/// `PossibleAction`). tlars evaluates `_Track` and `_CheckName` directly instead of
-/// generating the module, and keeps the same `s:_possible` register they share.
+/// The post-condition of one cfg `_POSSIBLE` predicate (`PossibleAction`). The constraint that
+/// witnesses the predicate is among the tool's constraints.
 pub(crate) struct PossibleCheck {
-    /// The definition's name, which is the key `_Track` counts under and the `%1%` of 2780.
+    /// The user predicate's name.
     pub(crate) name: Atom,
-    /// The definition's body: what `_Track` evaluates, and the location 2780 reports, since
-    /// `PossibleAction.getPred()` hands back the user predicate's body.
-    pub(crate) expr: ExprId,
-    /// SANY's level of the definition. State level and below becomes a CONSTRAINT, action
-    /// level an ACTION_CONSTRAINT (`SpecProcessor.java:1861-1865`).
-    pub(crate) is_action: bool,
+    /// `getPred()`: the user predicate's body, whose location the message reports.
+    pub(crate) predicate: ExprId,
+    /// `pred`: the generated `_CheckName("<name>")`, which is what is evaluated.
+    pub(crate) check: ExprId,
 }
 
 /// The cfg ALIAS: the definition body `getAliasSpec()` returns, or the framed message of

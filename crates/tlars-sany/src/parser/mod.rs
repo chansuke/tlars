@@ -24,6 +24,7 @@ mod generated;
 mod java;
 mod load;
 mod pcal_validator;
+mod possible;
 mod support;
 
 pub(crate) use cfg_parse::parse_cfg;

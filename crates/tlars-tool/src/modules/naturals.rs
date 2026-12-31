@@ -74,7 +74,7 @@ pub(crate) fn geq_integers(ev: &mut Ev<'_>, a: &[Value]) -> EvalResult<Value> {
 }
 
 pub(crate) fn dot_dot(_: &mut Ev<'_>, a: &[Value]) -> EvalResult<Value> {
-    Ok(Value::Interval(IntervalValue { lo: int_of(&a[0]), hi: int_of(&a[1]) }))
+    Ok(Value::Interval(IntervalValue::new(int_of(&a[0]), int_of(&a[1]))))
 }
 
 pub(crate) fn neg(ev: &mut Ev<'_>, a: &[Value]) -> EvalResult<Value> {

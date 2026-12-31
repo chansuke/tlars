@@ -101,6 +101,9 @@ pub struct LoadRequest<'a> {
     /// `ParameterizedSpecObj`'s runtime invariants: the `-inv` expressions, each parsed into
     /// a generated module once the spec has loaded ([`graph::SemanticGraph::debugger_exprs`]).
     pub debugger_exprs: &'a [&'a str],
+    /// The cfg's `_POSSIBLE` names, wrapped in a generated module once the spec has loaded
+    /// ([`graph::SemanticGraph::possible`]).
+    pub possible: &'a [String],
     /// `MP.getSanySuppressedCodes()` / `MP.getSanyMessagesAsErrorCodes()`.
     pub suppressed_codes: &'a [SanyErrorCode],
     pub messages_as_errors: &'a [SanyErrorCode],
@@ -138,6 +141,7 @@ pub fn load(req: LoadRequest<'_>, out: &mut dyn SanyOut) -> Result<graph::Semant
         host: req.host,
         extra_root_extends: req.extra_root_extends.iter().map(|m| m.to_string()).collect(),
         debugger_exprs: req.debugger_exprs.iter().map(|e| e.to_string()).collect(),
+        possible: req.possible.to_vec(),
     };
     let (tx, rx) = std::sync::mpsc::channel();
     let worker = std::thread::Builder::new()

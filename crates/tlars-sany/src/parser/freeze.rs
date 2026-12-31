@@ -399,11 +399,13 @@ impl Freezer {
     }
 }
 
-/// The graph of every module in `table` and of the `extra` modules that are not in it,
-/// rooted at the table's root module, with the ids of `ops`.
+/// The graph of every module in `table` and of the `extra` and `late` modules that are not in
+/// it, rooted at the table's root module, with the ids of `ops`. The graph marks the `late`
+/// ones ([`graph::SemanticGraph::spec_modules`]).
 pub(crate) fn freeze(
     table: &J<ExternalModuleTable>,
     extra: &[J<SemanticNodeObj>],
+    late: &[J<SemanticNodeObj>],
     ops: &[J<SemanticNodeObj>],
     interner: Arc<Interner>,
 ) -> JResult<(graph::SemanticGraph, Vec<graph::OpDefId>)> {
@@ -427,6 +429,7 @@ pub(crate) fn freeze(
     for m in extra {
         f.module(m);
     }
+    f.parts.late_modules = late.iter().map(|m| f.module(m)).collect();
     let root = f.module(&table.getRootModule()?);
     let op_ids = ops.iter().map(|d| f.op_def(d)).collect::<JResult<Vec<_>>>()?;
     f.drain()?;
