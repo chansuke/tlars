@@ -110,6 +110,11 @@ impl State {
     pub fn is_initial(&self) -> bool {
         self.level == INIT_LEVEL
     }
+    /// Java's `==` on two `TLCState`s: whether both are clones of the same state, rather than
+    /// two states with equal values.
+    pub(crate) fn is_same_object(&self, other: &State) -> bool {
+        Arc::ptr_eq(&self.values, &other.values)
+    }
     pub fn uid(&self) -> Option<TraceUid> {
         self.uid
     }

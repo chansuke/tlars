@@ -191,6 +191,9 @@ pub struct Tool {
     /// `TLCSet`'s registers, which live in TLC's worker threads and so outlast any one
     /// `WorkerLocals` (`effects::Registers`).
     pub(crate) registers: tlars_java::sync::Mutex<crate::effects::Registers>,
+    /// The main thread's `RandomEnumerableValues.RANDOMS`, once an evaluation that processes
+    /// the spec has drawn from it ([`Tool::at_start_up`]).
+    pub(crate) start_up_random: tlars_java::sync::Mutex<Option<crate::effects::StateRandom>>,
     /// Under `-dfid`, no worker exists yet: `DFIDModelChecker.workers[0]` is null until the
     /// first level starts one, so there are no registers to read.
     pub(crate) dfid_no_worker: std::sync::atomic::AtomicBool,
@@ -231,6 +234,36 @@ impl Tool {
     /// messages go.
     pub fn ev<'t>(&'t self, locals: &'t mut WorkerLocals, out: &'t dyn Report) -> Ev<'t> {
         Ev::new(self, locals, out)
+    }
+    /// Whether the run's checker is a `ModelChecker`, whose threads re-seed their random
+    /// stream for each state they expand.
+    pub(crate) fn random_is_per_state(&self) -> bool {
+        matches!(self.globals.run_mode, crate::globals::RunMode::ModelCheck)
+    }
+    /// The locals of the thread that runs the checker. A stream that [`Tool::at_start_up`]
+    /// began goes on, and as TLC created it before the checker, no state re-seeds it.
+    pub fn main_thread_locals(&self) -> WorkerLocals {
+        let mut locals = match self.random_is_per_state() {
+            true => WorkerLocals::new(0, self.globals.seed),
+            false => WorkerLocals::with_plain_random(0, self.globals.seed),
+        };
+        if let Some(random) = self.start_up_random.lock().clone() {
+            locals.effects.set_random(random);
+        }
+        locals
+    }
+    /// Evaluates on the main thread while the spec is processed, when `TLCGlobals.mainChecker`
+    /// is still null: every draw comes from one stream, which the checker then inherits.
+    pub(crate) fn at_start_up<T>(&self, out: &dyn Report, f: impl FnOnce(&mut Ev<'_>) -> T) -> T {
+        let mut locals = WorkerLocals::with_plain_random(0, self.globals.seed);
+        if let Some(random) = self.start_up_random.lock().clone() {
+            locals.effects.set_random(random);
+        }
+        let result = f(&mut self.ev(&mut locals, out));
+        if locals.effects.random.has_drawn() {
+            *self.start_up_random.lock() = Some(locals.effects.random);
+        }
+        result
     }
 
     pub fn graph(&self) -> &SemanticGraph {

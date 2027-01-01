@@ -239,8 +239,6 @@ pub struct Ev<'t> {
     locals: &'t mut WorkerLocals,
     out: &'t dyn Report,
     depth: u32,
-    /// Monotone per-worker counter giving each parent expansion its identity.
-    expansions: u64,
     /// The `CostModel cm` argument TLC threads through every `eval`, `getInitStates`,
     /// `getNextStates` and `enabled` call. Each of those entry points restores it on the way
     /// out, so a callee sees what its caller had and a caller gets its own back; a call
@@ -258,7 +256,7 @@ pub(crate) fn eval_exception(ev: &Ev<'_>, ec: Ec, params: &[&str]) -> EvalError 
 
 impl<'t> Ev<'t> {
     pub(crate) fn new(tool: &'t Tool, locals: &'t mut WorkerLocals, out: &'t dyn Report) -> Self {
-        Ev { tool, locals, out, depth: 0, expansions: 0, cm: crate::cost::CmId::DO_NOT_RECORD, emitted: 0 }
+        Ev { tool, locals, out, depth: 0, cm: crate::cost::CmId::DO_NOT_RECORD, emitted: 0 }
     }
 
     /// `cm.get(expr)` under `-coverage`, otherwise `cm` itself.
@@ -954,9 +952,13 @@ impl<'t> Ev<'t> {
     /// `fp(s0) ^ seed`, and `TLCExt!Trace` reads `s0` back. Called by `next_states` and by
     /// trace replay, never by init.
     pub(crate) fn begin_expansion(&mut self, s0: &State, s0_fp: Fp) {
-        self.expansions += 1;
-        let id = crate::effects::ExpansionId(self.expansions);
-        self.locals.effects.current = Some(crate::effects::CurrentState { id, fp: s0_fp, state: s0.clone() });
+        self.locals.effects.current = Some(crate::effects::CurrentState { fp: s0_fp, state: s0.clone() });
+    }
+
+    /// `IdThread.resetCurrentState()`, which `setErrState` runs when it records an error: the
+    /// initial states regenerated for the trace then draw as they did at the start of the run.
+    pub fn end_expansion(&mut self) {
+        self.locals.effects.current = None;
     }
 
     /// The `IdThread.setCurrentState(currentState)` that `TLCExt!Trace` runs after a nested

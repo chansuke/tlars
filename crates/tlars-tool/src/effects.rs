@@ -8,13 +8,9 @@
 //! M6) has exactly one place to journal speculative effects.
 
 use crate::fp64::Fp;
+use crate::state::State;
 use crate::value::Value;
 use tlars_java::JavaRandom;
-
-/// Identity of the state whose successors are being generated (TLC compares the
-/// `TLCState` object with `==`). One expansion of one parent = one identity.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct ExpansionId(pub(crate) u64);
 
 /// `RandomEnumerableValues.TLCStateRandom` (`RandomEnumerableValues.java:127-165`).
 ///
@@ -28,28 +24,37 @@ pub(crate) struct ExpansionId(pub(crate) u64);
 ///
 /// Only a `ModelChecker` gets this stream. Under the simulator or the DFID checker each
 /// thread draws from `DefaultRandom`, a plain `Random` seeded with the run seed and never
-/// re-seeded (`RandomEnumerableValues.java:93-104`): that is `per_state == false`.
+/// re-seeded (`RandomEnumerableValues.java:93-104`): that is `per_state == false`. So does a
+/// main thread that first draws while the spec is processed, before there is a checker.
 #[derive(Clone)]
 pub(crate) struct StateRandom {
     run_seed: i64,
     rng: JavaRandom,
-    seeded_for: Option<ExpansionId>,
+    /// `TLCStateRandom.state`, compared by identity ([`State::is_same_object`]).
+    seeded_for: Option<State>,
     per_state: bool,
+    /// The thread's `RANDOMS` holds a stream: TLC creates it at the first draw.
+    drawn: bool,
 }
 
 impl StateRandom {
     pub(crate) fn new(run_seed: i64, per_state: bool) -> Self {
-        StateRandom { run_seed, rng: JavaRandom::new(run_seed), seeded_for: None, per_state }
+        StateRandom { run_seed, rng: JavaRandom::new(run_seed), seeded_for: None, per_state, drawn: false }
+    }
+
+    pub(crate) fn has_drawn(&self) -> bool {
+        self.drawn
     }
 
     /// `initialize()`: `parent == None` during init generation.
-    pub(crate) fn for_draw(&mut self, parent: Option<(ExpansionId, Fp)>) -> &mut JavaRandom {
-        if let Some((id, fp)) = parent
+    pub(crate) fn for_draw(&mut self, parent: Option<&CurrentState>) -> &mut JavaRandom {
+        self.drawn = true;
+        if let Some(parent) = parent
             && self.per_state
-            && self.seeded_for != Some(id)
+            && !self.seeded_for.as_ref().is_some_and(|s| s.is_same_object(&parent.state))
         {
-            self.rng.set_seed(fp.raw() as i64 ^ self.run_seed);
-            self.seeded_for = Some(id);
+            self.rng.set_seed(parent.fp.raw() as i64 ^ self.run_seed);
+            self.seeded_for = Some(parent.state.clone());
         }
         &mut self.rng
     }
@@ -203,9 +208,8 @@ impl Registers {
 /// is asked about has no trace record of its own.
 #[derive(Clone)]
 pub(crate) struct CurrentState {
-    pub(crate) id: ExpansionId,
     pub(crate) fp: Fp,
-    pub(crate) state: crate::state::State,
+    pub(crate) state: State,
 }
 
 /// Per-worker effect state: what TLC keeps in `IdThread` locals and statics.
@@ -221,8 +225,7 @@ impl Effects {
     }
     /// `RandomEnumerableValues.reset()`: a fresh stream seeded with the run seed. It returns
     /// the stream it replaced, which `RandomEnumerableValues.set` puts back.
-    pub(crate) fn reset_random(&mut self, run_seed: i64) -> StateRandom {
-        let per_state = self.random.per_state;
+    pub(crate) fn reset_random(&mut self, run_seed: i64, per_state: bool) -> StateRandom {
         std::mem::replace(&mut self.random, StateRandom::new(run_seed, per_state))
     }
     /// `RandomEnumerableValues.set(snapshot)`.
@@ -230,8 +233,7 @@ impl Effects {
         self.random = random;
     }
     pub(crate) fn rng(&mut self) -> &mut JavaRandom {
-        let parent = self.current.as_ref().map(|c| (c.id, c.fp));
-        self.random.for_draw(parent)
+        self.random.for_draw(self.current.as_ref())
     }
 }
 

@@ -69,7 +69,7 @@ impl<'t> Ev<'t> {
     /// `TLCExt!PickSuccessor`'s action search (`TLCExt.java:131-143`): the first action whose
     /// successors of `s0` contain `s1`. It regenerates every successor of every action, as
     /// TLC's own comment admits, so a `Print` in the next-state relation runs again. The
-    /// expansion identity is *not* reset, so the regeneration continues the RNG stream of the
+    /// current state is *not* set again, so the regeneration continues the RNG stream of the
     /// expansion it interrupts.
     pub fn action_of_step(&mut self, s0: &State, s1: &State) -> EvalResult<Option<ActionId>> {
         let target = PartialState::from_state(s1);
@@ -91,7 +91,7 @@ impl<'t> Ev<'t> {
 
     /// `RandomEnumerableValues.reset()`: rewind the init-generation stream before replay.
     pub fn reset_init_random(&mut self) {
-        let _ = self.locals.effects.reset_random(self.tool.globals.seed);
+        let _ = self.locals.effects.reset_random(self.tool.globals.seed, self.tool.random_is_per_state());
     }
 
     /// `RandomEnumerableValues.reset()`'s return value, which `set` puts back.
@@ -119,7 +119,11 @@ impl<'t> Ev<'t> {
     fn reconstruct_states_impl(&mut self, records: &[crate::state::TraceStep]) -> EvalResult<Option<Vec<StateInfo>>> {
         self.reset_init_random();
         let Some((&(first, first_uid), rest)) = records.split_first() else { return Ok(Some(Vec::new())) };
-        let Some(mut init) = self.state_from_fp(first)? else { return Ok(None) };
+        // `sinfo.state.workerId = ..` with no null check. An initial state that depends on a
+        // `RandomElement` is missed when a constant or an assumption had drawn before it.
+        let Some(mut init) = self.state_from_fp(first)? else {
+            return Err(crate::error::EvalError::null_pointer("Cannot read field \"state\" because \"<local1>\" is null".into()));
+        };
         // `sinfo.state.uid = prev.ptr`: a regenerated state carries the record it was written
         // at, so `TLCExt!Trace` answers for it as it did during the search.
         init.state.set_uid(first_uid);

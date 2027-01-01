@@ -638,14 +638,14 @@ pub(crate) fn print_lasso(ev: &mut Ev<'_>, trace: &[State], lasso: &Lasso1) -> E
     let mut prev: Option<&State> = None;
     for (i, state) in trace[..lasso.cycle_pos].iter().enumerate() {
         let successor = prev.map_or(StateRef::Null, StateRef::Full);
-        let aliased = ev.eval_alias(&PartialState::from_state(state), successor, None)?;
+        let aliased = ev.eval_alias(StateRef::Full(state), successor, None)?;
         printables.push(printable(ev, state, aliased, i));
         prev = Some(state);
     }
     // `lastState` is the last state of the prefix, then each state of the cycle as aliased.
     let mut last_state = PartialState::from_state(&trace[lasso.cycle_pos - 1]);
     for (i, state) in trace.iter().enumerate().take(lasso.total).skip(lasso.cycle_pos) {
-        let aliased = ev.eval_alias(&PartialState::from_state(state), StateRef::Partial(&last_state), None)?;
+        let aliased = ev.eval_alias(StateRef::Full(state), StateRef::Partial(&last_state), None)?;
         last_state = aliased.shown_state().copy_out();
         printables.push(printable(ev, state, aliased, i));
     }

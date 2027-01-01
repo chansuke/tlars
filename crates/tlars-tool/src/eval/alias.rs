@@ -79,11 +79,16 @@ impl Ev<'_> {
     /// `getAliasSpec` failures among them — becomes the state's record plus an
     /// `_ALIASEvalError` field holding the exception's message; nothing else is caught.
     ///
-    /// `trace` is the behaviour up to and including `current`, which the `Supplier` overload
+    /// `trace` is the behaviour up to and including `s0`, which the `Supplier` overload
     /// binds to `TLCExt!Trace`. `None` is the `Context.Empty` overload the initial-state
     /// printer and `Worker.doPostCondition` use.
-    pub fn eval_alias(&mut self, current: &PartialState, successor: StateRef<'_>, trace: Option<&[PartialState]>) -> EvalResult<Aliased> {
-        let Some(alias) = &self.tool.alias else { return Ok(Aliased::plain(current.copy())) };
+    pub fn eval_alias(&mut self, s0: StateRef<'_>, successor: StateRef<'_>, trace: Option<&[PartialState]>) -> EvalResult<Aliased> {
+        let current = match s0 {
+            StateRef::Full(state) => PartialState::from_state(state),
+            StateRef::Partial(p) => p.copy(),
+            StateRef::Empty | StateRef::Null | StateRef::Fun(_) => unreachable!("an ALIAS runs on a state of a behaviour"),
+        };
+        let Some(alias) = &self.tool.alias else { return Ok(Aliased::plain(current)) };
         let body = alias.body.clone();
         let trace_symbol = alias.trace_symbol;
         // `IdThread.setCurrentState(current.state)` (`Tool.java:1687` and `:1736`): a
@@ -91,7 +96,11 @@ impl Ev<'_> {
         // as one inside the next-state relation re-seeds with the parent's. A state the
         // next-state relation left incomplete has no fingerprint, and TLC's own re-seeding
         // fails at the first draw, so none is recorded for it.
-        if let Some(state) = current.freeze() {
+        let complete = match s0 {
+            StateRef::Full(state) => Some(state.clone()),
+            _ => current.freeze(),
+        };
+        if let Some(state) = complete {
             let fp = self.fingerprint(&state)?;
             self.begin_expansion(&state, fp);
         }
@@ -110,10 +119,9 @@ impl Ev<'_> {
                 };
                 // `toState()` is inside the `try`, so a normalisation it runs can fail and
                 // be caught like any other failure of the ALIAS.
-                let aliased =
-                    self.eval(body, &ctx, StateRef::Partial(current), successor, EvalControl::CLEAR).and_then(|v| self.alias_record(&v));
+                let aliased = self.eval(body, &ctx, s0, successor, EvalControl::CLEAR).and_then(|v| self.alias_record(&v));
                 match aliased {
-                    Ok(Some(record)) => return Ok(Aliased { original: current.copy(), record: Some(record) }),
+                    Ok(Some(record)) => return Ok(Aliased { original: current, record: Some(record) }),
                     // `toState()` returned null: not a record, so TLC prints the state.
                     Ok(None) => None,
                     Err(e) if caught_by_eval_alias(&e) => Some(e.into_data().message),
@@ -122,7 +130,7 @@ impl Ev<'_> {
             }
         };
         match message {
-            None => Ok(Aliased::plain(current.copy())),
+            None => Ok(Aliased::plain(current)),
             // `new RecordValue((RecordValue) current.toRecordValue(), _ALIASEvalError,
             // new StringValue(e.getMessage())).toState()`.
             Some(message) => {
@@ -146,7 +154,7 @@ impl Ev<'_> {
                 values.push(Value::Str(interner.intern(&message)));
                 let rcd = Value::Record(Value::record_arc(names, values, false));
                 let record = self.alias_record(&rcd)?.expect("a record converts to a state");
-                Ok(Aliased { original: current.copy(), record: Some(record) })
+                Ok(Aliased { original: current, record: Some(record) })
             }
         }
     }
@@ -295,7 +303,7 @@ impl Ev<'_> {
     /// initial state that violates an invariant or an implied init (`ModelChecker.java:1218`
     /// and `:1230`). It is the `Context.Empty` overload, so `TLCExt!Trace` is not bound.
     pub fn print_initial_violation(&mut self, s: &State) -> EvalResult<String> {
-        let aliased = self.eval_alias(&PartialState::from_state(s), StateRef::Full(s), None)?;
+        let aliased = self.eval_alias(StateRef::Full(s), StateRef::Full(s), None)?;
         self.print_aliased(&aliased, None)
     }
 
