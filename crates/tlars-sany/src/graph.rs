@@ -333,7 +333,8 @@ pub struct SemanticGraph {
     debugger_exprs: Box<[DebuggerExpr]>,
     /// What `processConfigPossible` generated; `None` without a `_POSSIBLE` in the cfg.
     possible: Option<Result<Box<[PossibleOps]>, PossibleFailure>>,
-    /// The module `processConfigPossible` generated and those it loaded for it.
+    /// The modules TLC generates while it processes the cfg, for `-inv` and `_POSSIBLE`, and
+    /// those it loads for them.
     late_modules: BTreeSet<ModuleId>,
 }
 
@@ -363,6 +364,8 @@ pub enum DebuggerExpr {
     Op(OpDefId),
     /// The message of the exception TLC wraps in `TLC_PARSING_FAILED2`.
     Failed(String),
+    /// `process` returned `null`: the expression is blank.
+    Null,
     /// What tlars does not reproduce.
     Unimplemented(String),
 }
@@ -450,10 +453,14 @@ impl SemanticGraph {
     pub fn modules(&self) -> impl Iterator<Item = (ModuleId, &ModuleNode)> {
         self.modules.iter().enumerate().map(|(i, m)| (ModuleId::new(i as u32), m))
     }
-    /// [`Self::modules`] without those `processConfigPossible` adds, which TLC has not loaded
-    /// yet while it binds the cfg's constants and folds the constant definitions.
+    /// [`Self::modules`] without the late ones ([`Self::is_late`]).
     pub fn spec_modules(&self) -> impl Iterator<Item = (ModuleId, &ModuleNode)> {
-        self.modules().filter(|(id, _)| !self.late_modules.contains(id))
+        self.modules().filter(|(id, _)| !self.is_late(*id))
+    }
+    /// Whether TLC adds the module for `-inv` or `_POSSIBLE`, after it has bound the cfg's
+    /// constants and folded the constant definitions.
+    pub fn is_late(&self, id: ModuleId) -> bool {
+        self.late_modules.contains(&id)
     }
     /// Arena sizes, for tables indexed by id.
     pub fn op_def_count(&self) -> usize {

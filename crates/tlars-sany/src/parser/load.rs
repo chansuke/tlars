@@ -103,10 +103,10 @@ fn run(job: &LoadJob) -> JResult<Result<graph::SemanticGraph, SanyFailed>> {
     for expr in &job.debugger_exprs {
         processed.push(super::debugger_expr::process(&table, &root, expr)?);
     }
-    let (mut extra, mut ops) = (Vec::new(), Vec::new());
+    let (mut late, mut ops) = (Vec::new(), Vec::new());
     for p in &processed {
         if let super::debugger_expr::Processed::Op { op, module } = p {
-            extra.extend(module.iter().cloned());
+            late.extend(module.iter().cloned());
             ops.push(op.clone());
         }
     }
@@ -114,13 +114,12 @@ fn run(job: &LoadJob) -> JResult<Result<graph::SemanticGraph, SanyFailed>> {
         [] => None,
         names => Some(super::possible::generate(&table, &root, &resolver, names)?),
     };
-    let mut late = Vec::new();
     if let Some(Ok(p)) = &possible {
         late.extend(p.dependencies.iter().cloned());
         late.push(p.module.clone());
         ops.extend(p.track.iter().chain(&p.check).cloned());
     }
-    let (mut graph, op_ids) = super::freeze::freeze(&table, &extra, &late, &ops, job.interner.clone())?;
+    let (mut graph, op_ids) = super::freeze::freeze(&table, &late, &ops, job.interner.clone())?;
     let mut op_ids = op_ids.into_iter();
     let exprs = processed
         .iter()

@@ -697,20 +697,7 @@ fn numeral_value(image: &str) -> Option<i32> {
 /// (Throwable swallow)`), so the error resurfaces where the definition is used.
 fn fold_constant_defns(tool: &mut Tool, defns: &mut Defns, out: &dyn Report) -> Result<(), SpecError> {
     let graph = tool.graph.clone();
-    // The modules `-inv` generated are not in TLC's module table, so nothing folds them.
-    let generated: Vec<_> = graph
-        .debugger_exprs()
-        .iter()
-        .filter_map(|e| match e {
-            tlars_sany::graph::DebuggerExpr::Op(d) => Some(graph.op_def(*d).module),
-            _ => None,
-        })
-        .filter(|&m| m != graph.root())
-        .collect();
-    for (id, m) in graph.spec_modules() {
-        if generated.contains(&id) {
-            continue;
-        }
+    for (_, m) in graph.spec_modules() {
         if !m.is_instantiated || m.parameter_free {
             fold_module(tool, defns, &graph, m, out)?;
         }
@@ -951,10 +938,15 @@ fn process_config(
     // `specObj.getInvariants(this)` (`SpecProcessor.java:919-940`): the `-inv` expressions,
     // after the cfg's invariants, each under its operator's name.
     let mut cli_invariants = Vec::new();
+    let mut with_cli = defns.clone();
     for e in graph.debugger_exprs() {
         match e {
             tlars_sany::graph::DebuggerExpr::Op(d) => {
                 let def = graph.op_def(*d);
+                // `processModuleOverrides(bpModule, emt)`, as in `config_possible`.
+                if graph.is_late(def.module) {
+                    java_overrides(&graph, graph.modules().map(|(_, m)| m), &mut tool.bindings.bodies, &mut with_cli);
+                }
                 let name = graph.interner().text(def.name).to_string();
                 cli_invariants.push(NamedCheck {
                     name: def.name,
@@ -969,13 +961,19 @@ fn process_config(
             tlars_sany::graph::DebuggerExpr::Failed(cause) => {
                 return Err(SpecError::FailureWithCause { ec: Ec::TLC_PARSING_FAILED2, cause: cause.clone() });
             }
+            // `new Action(opDef.getBody(), ..)`; the pinned TLC has no local variable names.
+            tlars_sany::graph::DebuggerExpr::Null => {
+                return Err(SpecError::Unexpected {
+                    class: "java.lang.NullPointerException",
+                    message: "Cannot invoke \"tla2sany.semantic.OpDefNode.getBody()\" because \"<local2>\" is null".to_string(),
+                });
+            }
             tlars_sany::graph::DebuggerExpr::Unimplemented(what) => return Err(unimplemented(what)),
         }
     }
     // `processModelConstraints`: the command line's constraints go into `defns` under their
     // names and after the cfg's in the list (`SpecProcessor.java:1898-1903`).
     let mut constraint_names = config.constraints.clone();
-    let mut with_cli = defns.clone();
     for c in &extras.constraints {
         let d = cli_op_def(&graph, &c.module, &c.operator).map_err(general_failure)?;
         with_cli.insert(graph.op_def(d).name, Some(OpBinding::Replaced(d)));

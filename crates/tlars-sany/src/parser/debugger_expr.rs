@@ -21,6 +21,8 @@ pub(crate) enum Processed {
     },
     /// The message of the `ParseException`, `SemanticException` or `AbortException`.
     Failed(String),
+    /// `null`, for an expression that is blank.
+    Null,
     Unimplemented(String),
 }
 
@@ -30,6 +32,7 @@ impl Processed {
         match self {
             Processed::Op { .. } => None,
             Processed::Failed(m) => Some(DebuggerExpr::Failed(m.clone())),
+            Processed::Null => Some(DebuggerExpr::Null),
             Processed::Unimplemented(m) => Some(DebuggerExpr::Unimplemented(m.clone())),
         }
     }
@@ -39,7 +42,7 @@ impl Processed {
 /// (`TLCDebuggerExpression.java:80-276`).
 pub(crate) fn process(table: &J<ExternalModuleTable>, root: &J<SemanticNodeObj>, expr: &str) -> JResult<Processed> {
     if expr.trim().is_empty() {
-        return Ok(Processed::Unimplemented("an empty -inv expression, for which TLC builds an Action over a null operator".into()));
+        return Ok(Processed::Null);
     }
     // `semanticRoot.getOpDef(conditionExpr)`: an expression that is the name of a definition.
     let existing = root.getOpDef_1_0(JStr::of(expr))?;
