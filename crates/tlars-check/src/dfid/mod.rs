@@ -136,8 +136,14 @@ impl tlars_tool::MainChecker for Published {
     fn fpset_put(&self, _fp: tlars_tool::Fp) {
         todo!("M5: TLCExt!PickSuccessor under -dfid, which casts the DFIDModelChecker to a ModelChecker");
     }
-    fn trace_fingerprints(&self, _uid: tlars_tool::TraceUid) -> Vec<tlars_tool::TraceStep> {
-        todo!("M5: TLCExt!Trace under -dfid, where getTraceInfo throws UnsupportedOperationException");
+    fn trace_fingerprints(&self, _uid: Option<tlars_tool::TraceUid>) -> tlars_tool::EvalResult<Vec<tlars_tool::TraceStep>> {
+        Err(EvalError::from(tlars_tool::EvalErrorData {
+            ec: Ec::GENERAL,
+            message: "getTraceInfo(TLCState) not implemented for this AbstractChecker".into(),
+            loc: None,
+            kind: EvalErrorKind::Jvm { class: "java.lang.UnsupportedOperationException" },
+            params: Vec::new(),
+        }))
     }
 }
 

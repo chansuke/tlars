@@ -12,6 +12,7 @@ mod worker;
 use crate::fpset::FpSet;
 use crate::liveness::LiveCheck;
 use crate::queue::{Queued, StateQueue};
+use crate::state_writer::{Flags, Node};
 use crate::trace::TraceStores;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering::Relaxed;
@@ -146,8 +147,13 @@ impl tlars_tool::MainChecker for Published {
     fn fpset_put(&self, fp: tlars_tool::Fp) {
         let _ = self.fpset.put(fp);
     }
-    fn trace_fingerprints(&self, uid: tlars_tool::TraceUid) -> Vec<tlars_tool::TraceStep> {
-        self.traces.fingerprints_to_uid(uid)
+    fn trace_fingerprints(&self, uid: Option<tlars_tool::TraceUid>) -> tlars_tool::EvalResult<Vec<tlars_tool::TraceStep>> {
+        match uid {
+            Some(uid) => Ok(self.traces.fingerprints_to_uid(uid)),
+            // `workers[state.workerId]` with the `Short.MAX_VALUE` of a state no worker has
+            // written, which the ALIAS that labels a `-dump dot` node reaches.
+            None => Err(EvalError::index_out_of_bounds(i16::MAX as usize, self.stats.len())),
+        }
     }
 }
 
@@ -1037,6 +1043,12 @@ impl<'a> ModelChecker<'a> {
                 if in_model {
                     let fp = ev.fingerprint(succ)?;
                     unseen = self.fpset.put(fp) == crate::fpset::Seen::New;
+                    // `isSeenState` writes to the dump again.
+                    if let Some(writer) = self.writer {
+                        let flags = if unseen { Flags::Unseen } else { Flags::Seen };
+                        let from = Node { state: &cur.state, fp: cur.fp, level: cur.level };
+                        writer.write_successor(&mut ev, from, Node { state: succ, fp, level: cur.level + 1 }, flags, Some(id), None)?;
+                    }
                     if unseen {
                         ev.coverage_distinct(id);
                     }

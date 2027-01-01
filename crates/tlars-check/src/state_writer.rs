@@ -10,7 +10,7 @@ use std::io::Write;
 use std::path::Path;
 use tlars_java::JavaHashMap;
 use tlars_java::sync::Mutex;
-use tlars_tool::{ActionId, Ev, EvalError, EvalResult, Fp, State};
+use tlars_tool::{ActionId, Aliased, Ev, EvalError, EvalResult, Fp, State};
 
 /// `IStateWriter.IsUnseen`, `IsSeen` and `IsNotInModel`.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -133,8 +133,9 @@ impl StateWriter {
         if inner.dot.is_none() {
             return Self::write_plain(&mut inner, ev, node.state);
         }
+        let _ = write!(inner.out, "{} [label=\"", node.fp.raw() as i64);
         let label = states2dot(&Self::alias_text(ev, node.state)?);
-        let _ = writeln!(inner.out, "{} [label=\"{label}\",style = filled]", node.fp.raw() as i64);
+        let _ = writeln!(inner.out, "{label}\",style = filled]");
         Self::maintain_ranks(&mut inner, node);
         self.snapshot_if_asked(&mut inner)
     }
@@ -177,24 +178,20 @@ impl StateWriter {
         text.push_str(";\n");
         if flags != Flags::Seen {
             text.push_str(&format!("{} [label=\"", sfp as i64));
-            if ev.tool().globals().difftrace {
-                if ev.tool().has_alias() {
-                    return Err(alias_unimplemented());
-                }
-                text.push_str(&states2dot(&ev.print_state(successor.state, Some(state.state))?));
-            } else {
-                text.push_str(&states2dot(&Self::alias_text(ev, successor.state)?));
-            }
-            text.push_str("\",tooltip=\"");
-            text.push_str(&states2dot(&ev.print_state(successor.state, None)?));
-            if flags == Flags::NotInModel {
-                text.push_str("\",style = filled, fillcolor=lightyellow]");
-            } else {
-                text.push_str("\"]");
-            }
-            text.push_str(";\n");
         }
+        // Written before the label is evaluated, so that it stays in the file if that fails.
         let _ = inner.out.write_all(text.as_bytes());
+        if flags != Flags::Seen {
+            let label = if ev.tool().globals().difftrace {
+                Self::alias_diff(ev, state.state, successor.state)?
+            } else {
+                Self::alias_text(ev, successor.state)?
+            };
+            let _ = write!(inner.out, "{}\",tooltip=\"", states2dot(&label));
+            let tooltip = states2dot(&ev.print_state(successor.state, None)?);
+            let style = if flags == Flags::NotInModel { ",style = filled, fillcolor=lightyellow" } else { "" };
+            let _ = writeln!(inner.out, "{tooltip}\"{style}];");
+        }
         Self::maintain_ranks(&mut inner, state);
         self.snapshot_if_asked(&mut inner)
     }
@@ -232,13 +229,25 @@ impl StateWriter {
         let _ = inner.out.flush();
     }
 
-    /// `state.evalStateLevelAlias().toString()`. With an ALIAS, TLC evaluates it through
-    /// `Tool.evalAlias(TLCState, TLCState)`, which is not ported.
+    /// `state.evalStateLevelAlias().toString()`.
     fn alias_text(ev: &mut Ev<'_>, state: &State) -> EvalResult<String> {
-        if ev.tool().has_alias() {
-            return Err(alias_unimplemented());
+        if !ev.tool().has_alias() {
+            return ev.print_state(state, None);
         }
-        ev.print_state(state, None)
+        let aliased = ev.eval_state_level_alias(state)?;
+        ev.print_aliased(&aliased, None)
+    }
+
+    /// The label `-difftrace` gives a successor: what differs from the predecessor, each of
+    /// them as its ALIAS shows it. TLC evaluates the successor's ALIAS first, and the
+    /// predecessor's only if the successor's is a record.
+    fn alias_diff(ev: &mut Ev<'_>, state: &State, successor: &State) -> EvalResult<String> {
+        if !ev.tool().has_alias() {
+            return ev.print_state(successor, Some(state));
+        }
+        let aliased = ev.eval_state_level_alias(successor)?;
+        let prev = if aliased.is_record() { ev.eval_state_level_alias(state)? } else { Aliased::of_state(state) };
+        ev.print_aliased(&aliased, Some(&prev))
     }
 
     /// `maintainRanks(state)`.
@@ -326,8 +335,4 @@ impl StateWriter {
         // `e.printStackTrace(); throw new RuntimeException(e)`.
         copied.map_err(|_| EvalError::unimplemented("a -dump dot snapshot that fails to write (M5)".into()))
     }
-}
-
-fn alias_unimplemented() -> EvalError {
-    EvalError::unimplemented("-dump dot with an ALIAS (TLCStateMut.evalStateLevelAlias) (M5)".into())
 }

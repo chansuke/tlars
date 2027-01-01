@@ -91,8 +91,8 @@ pub trait MainChecker: Send + Sync {
     fn fpset_put(&self, fp: Fp);
     /// `ConcurrentTLCTrace.getTrace(state)`'s record chain (`ConcurrentTLCTrace.java:87-110`):
     /// the fingerprints of the behaviour that ends at the trace record `uid`, initial state
-    /// first and that record's own fingerprint last.
-    fn trace_fingerprints(&self, uid: crate::state::TraceUid) -> Vec<crate::state::TraceStep>;
+    /// first and that record's own fingerprint last. `None` is a state with no record.
+    fn trace_fingerprints(&self, uid: Option<crate::state::TraceUid>) -> crate::error::EvalResult<Vec<crate::state::TraceStep>>;
 }
 
 /// `TLCGlobals.simulator`, as `TLCGet`/`TLCSet` use it: the counters the simulator's

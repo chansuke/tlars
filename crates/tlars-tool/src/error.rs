@@ -123,7 +123,7 @@ impl EvalError {
     }
 
     /// `a[i]` past the end, as TLC's value classes index without checking.
-    pub(crate) fn index_out_of_bounds(index: usize, length: usize) -> EvalError {
+    pub fn index_out_of_bounds(index: usize, length: usize) -> EvalError {
         let message = tlars_java::index_out_of_bounds(index as i64, length);
         EvalError::from(EvalErrorData {
             ec: Ec::GENERAL,

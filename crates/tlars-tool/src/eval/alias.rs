@@ -47,6 +47,10 @@ impl Aliased {
     pub fn original(&self) -> &PartialState {
         &self.original
     }
+    /// Whether an ALIAS record replaced the state.
+    pub fn is_record(&self) -> bool {
+        self.record.is_some()
+    }
     /// `sinfo.state`: the state `RecordValue.toState()` made of the alias record, or the
     /// state itself when no ALIAS record replaced it.
     pub fn shown_state(&self) -> &PartialState {
@@ -157,6 +161,12 @@ impl Ev<'_> {
                 Ok(Aliased { original: current, record: Some(record) })
             }
         }
+    }
+
+    /// `TLCStateMut.evalStateLevelAlias` (`TLCStateMut.java:395-400`), which `-dump dot` labels
+    /// its nodes with: `mytool.evalAlias(this, TLCState.Empty)`.
+    pub fn eval_state_level_alias(&mut self, state: &State) -> EvalResult<Aliased> {
+        self.with_fast_tool(|ev| ev.eval_alias(StateRef::Full(state), StateRef::Empty, None))
     }
 
     /// `TLCStateInfo.toRecordValue()` (`TLCStateInfo.java:123-130`): for an aliased state the
