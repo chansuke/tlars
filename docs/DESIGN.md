@@ -19,7 +19,7 @@ TLA+ の意味論そのものは難所ではない。出力のバイト列を決
   - implied action は常に検査する。
   - deadlock は「呼び出しが 0 回」のときを指す。
 - **trace 再構成は fingerprint が一致した最初の action を採る。** 表示されるラベルはこれで決まる。
-- **RandomElement は親状態ごとに再シードする。** シードは `fp(parent) ^ seed` で 1 回だけ設定する (`RandomEnumerableValues.java:136-160`)。trace 再生も `IdThread.setCurrentState` を通るので同じ規則になる (`Tool.java:3786`)。
+- **RandomElement は親状態ごとに再シードする。** シードは `fp(parent) ^ seed` で、親状態のオブジェクトが変わるたびに 1 回設定する (`RandomEnumerableValues.java:136-160`)。trace 再生も `IdThread.setCurrentState` を通るので同じ規則になる (`Tool.java:3786`)。
 - **liveness の `SetOfStates` はスロット順に辺を並べる。** 重複判定は状態の等値で行い、比較中の例外は握りつぶす。親状態は最後に stutter として加える。容量の multiplier は worker ごとに持つ。
 - **pprint は値を一度文字列にしてから再パースし、幅 80 で折り返す。**
 - **MP/EC には固有の規則がある。**
