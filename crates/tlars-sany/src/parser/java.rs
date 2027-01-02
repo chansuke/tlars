@@ -100,11 +100,27 @@ pub(crate) struct JStr(Option<Rc<StrRep>>);
 pub(crate) struct StrRep {
     text: Box<str>,
     ascii: bool,
+    /// The units of a string that holds half of a surrogate pair, which SANY makes while it
+    /// copies a string unit by unit. `text` then has U+FFFD in place of that half.
+    unpaired: Option<Box<[u16]>>,
 }
 
 impl JStr {
     pub(crate) fn of(s: &str) -> Self {
-        JStr(Some(Rc::new(StrRep { text: Box::from(s), ascii: s.is_ascii() })))
+        JStr(Some(Rc::new(StrRep { text: Box::from(s), ascii: s.is_ascii(), unpaired: None })))
+    }
+    /// `String.valueOf(x)`.
+    pub(crate) fn value_of(x: &dyn JToString) -> Self {
+        x.unpaired_units().map_or_else(|| JStr::of(&x.java_string()), |units| JStr::from_units(&units))
+    }
+    pub(crate) fn from_units(units: &[u16]) -> Self {
+        match String::from_utf16(units) {
+            Ok(text) => JStr::of(&text),
+            Err(_) => {
+                let text = String::from_utf16_lossy(units).into_boxed_str();
+                JStr(Some(Rc::new(StrRep { text, ascii: false, unpaired: Some(Box::from(units)) })))
+            }
+        }
     }
     pub(crate) fn is_null(&self) -> bool {
         self.0.is_none()
@@ -118,10 +134,11 @@ impl JStr {
         &self.rep().text
     }
     fn units(&self) -> Vec<u16> {
-        self.as_str().encode_utf16().collect()
+        let r = self.rep();
+        r.unpaired.as_ref().map_or_else(|| r.text.encode_utf16().collect(), |units| units.to_vec())
     }
     pub(crate) fn equals(&self, other: &JStr) -> bool {
-        !other.is_null() && self.as_str() == other.as_str()
+        !other.is_null() && self.as_str() == other.as_str() && self.rep().unpaired == other.rep().unpaired
     }
     /// `String.equals(Object)`.
     pub(crate) fn equals_object(&self, other: &J<Object>) -> bool {
@@ -129,7 +146,11 @@ impl JStr {
     }
     pub(crate) fn length(&self) -> i32 {
         let r = self.rep();
-        if r.ascii { r.text.len() as i32 } else { r.text.encode_utf16().count() as i32 }
+        match &r.unpaired {
+            Some(units) => units.len() as i32,
+            None if r.ascii => r.text.len() as i32,
+            None => r.text.encode_utf16().count() as i32,
+        }
     }
     #[track_caller]
     pub(crate) fn char_at(&self, i: i32) -> u16 {
@@ -137,15 +158,18 @@ impl JStr {
         if r.ascii {
             return u16::from(r.text.as_bytes()[idx(i)]);
         }
+        if let Some(units) = &r.unpaired {
+            return units[idx(i)];
+        }
         r.text.encode_utf16().nth(idx(i)).expect("StringIndexOutOfBoundsException")
     }
     #[track_caller]
     pub(crate) fn substring(&self, begin: i32, end: i32) -> JStr {
-        JStr::of(&String::from_utf16_lossy(&self.units()[idx(begin)..idx(end)]))
+        JStr::from_units(&self.units()[idx(begin)..idx(end)])
     }
     #[track_caller]
     pub(crate) fn substring_from(&self, begin: i32) -> JStr {
-        JStr::of(&String::from_utf16_lossy(&self.units()[idx(begin)..]))
+        JStr::from_units(&self.units()[idx(begin)..])
     }
     pub(crate) fn index_of_char(&self, c: u16) -> i32 {
         self.units().iter().position(|u| *u == c).map_or(-1, |p| p as i32)
@@ -239,7 +263,7 @@ impl JStr {
         let u = self.units();
         let start = u.iter().position(|c| *c > 0x20).unwrap_or(u.len());
         let end = u.iter().rposition(|c| *c > 0x20).map_or(start, |e| e + 1);
-        JStr::of(&String::from_utf16_lossy(&u[start..end]))
+        JStr::from_units(&u[start..end])
     }
     /// `split("\\r?\\n")`: Java drops trailing empty strings, keeps leading ones.
     pub(crate) fn split_lines(&self) -> JArr<JStr> {
@@ -260,7 +284,7 @@ impl JStr {
     #[track_caller]
     pub(crate) fn from_chars(chars: &JArr<u16>, offset: i32, count: i32) -> JStr {
         let v = chars.jget();
-        JStr::of(&String::from_utf16_lossy(&v[idx(offset)..idx(offset) + idx(count)]))
+        JStr::from_units(&v[idx(offset)..idx(offset) + idx(count)])
     }
     /// `toLowerCase()`; SANY lowercases ASCII numerals only, where every locale agrees.
     pub(crate) fn to_lower_case(&self) -> JStr {
@@ -281,11 +305,26 @@ impl JStr {
 /// `String.valueOf(x)` and string concatenation (`"a" + x`).
 pub(crate) trait JToString {
     fn java_string(&self) -> String;
+    /// The UTF-16 units, if they hold half of a surrogate pair that `java_string` loses.
+    fn unpaired_units(&self) -> Option<Vec<u16>> {
+        None
+    }
+}
+
+/// Appends `String.valueOf(x)` to `units`.
+pub(crate) fn push_units(units: &mut Vec<u16>, x: &dyn JToString) {
+    match x.unpaired_units() {
+        Some(more) => units.extend(more),
+        None => units.extend(x.java_string().encode_utf16()),
+    }
 }
 
 impl JToString for JStr {
     fn java_string(&self) -> String {
         self.0.as_deref().map_or("null", |r| &r.text).to_string()
+    }
+    fn unpaired_units(&self) -> Option<Vec<u16>> {
+        self.0.as_deref()?.unpaired.as_ref().map(|units| units.to_vec())
     }
 }
 impl JToString for i32 {
@@ -315,10 +354,19 @@ impl JToString for JChar {
     fn java_string(&self) -> String {
         String::from_utf16_lossy(&[self.0])
     }
+    fn unpaired_units(&self) -> Option<Vec<u16>> {
+        (0xD800..0xE000).contains(&self.0).then(|| vec![self.0])
+    }
 }
 
 /// `a + b` where either side is a `String`.
 pub(crate) fn concat(a: &dyn JToString, b: &dyn JToString) -> JStr {
+    if a.unpaired_units().is_some() || b.unpaired_units().is_some() {
+        let mut units = Vec::new();
+        push_units(&mut units, a);
+        push_units(&mut units, b);
+        return JStr::from_units(&units);
+    }
     JStr::of(&(a.java_string() + &b.java_string()))
 }
 
