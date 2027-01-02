@@ -212,7 +212,7 @@ crate の境界は、TLC 自身が既にインターフェースとして使っ�
 
 - 入力は固定版 TLC のソースツリーにある Java ファイル。JavaCC の生成物 (`TLAplusParser`、`TLAplusParserTokenManager`、`SimpleCharStream`、`Token`、`ParseException`、`TokenMgrError`、2 つの定数 interface) はソースツリーに置かれており、JavaCC を回し直した出力と同一である。これに SANY のクラス (`SyntaxTreeNode`、`Operator`、`Operators`、`OSelement`、`OperatorStack`、`ParseError`、`ParseErrors`、`ParseExceptionExtended`、`Strings`) を加え、`crates/tlars-sany/src/parser/generated.rs` (約 2.3 万行) を出力する。
 - Java の意味は `parser/java.rs` が受け持つ。
-  - 参照は `J<T>` (null を取りうる `Rc<RefCell<T>>`、`==` は参照の同一性)、文字列は `JStr` (UTF-16 単位で添字を数える) で表す。
+  - 参照は `J<T>` (null を取りうる `Rc<RefCell<T>>`、`==` は参照の同一性)、文字列は `JStr` (UTF-16 単位で添字を数える) で表す。SANY は文字列を 1 単位ずつ写すので、`JStr` と `StringBuffer` はサロゲートペアの片方だけも保持する。
   - 例外は `JResult` で伝える。`Error` と実行時例外は panic にする。TLC でもパースが中断するからである。
   - `Object` は downcast できる箱にする。
   - フィールドは `jread` で読み、借用はその読み取りの間で終わらせる。こうしないと、呼び出し先が同じオブジェクトを書き換えたときに `RefCell` が panic する。
