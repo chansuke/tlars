@@ -13,17 +13,20 @@ pub(crate) use check1::{Lasso1, check_trace, print_lasso};
 pub(crate) use set_of_states::SetOfStates;
 
 use crate::queue::Queued;
+use crate::state_writer::{Flags, LiveNode, Node, StateWriter};
 use graph::{DiskGraph, Graph, TableauDiskGraph};
 use std::sync::atomic::AtomicBool;
 use tlars_java::sync::Mutex;
-use tlars_msg::Ec;
-use tlars_tool::{Ev, EvalError, EvalResult, Fp, LiveSpec, PartialState, Solution, State, StateInfo, StateRef};
+use tlars_msg::{Ec, Report};
+use tlars_tool::{Ev, EvalError, EvalResult, Fp, LiveSpec, PartialState, Solution, State, StateInfo, StateRef, Tool};
 
 /// One `ILiveChecker`: its graph, and the node `addNextState` found to close a violation
 /// while it built the graph (`errorGraphNode`).
 struct Checker {
     graph: Graph,
     error_node: Option<(u64, i32)>,
+    /// The `DotLivenessStateWriter` of a `-dump dot` run.
+    writer: Option<StateWriter>,
 }
 
 pub(crate) struct LiveCheck {
@@ -53,20 +56,34 @@ fn assert_general(ev: &Ev<'_>) -> EvalError {
 }
 
 impl LiveCheck {
-    /// One graph per solution; `Ev::live_spec` already printed the branch count.
-    pub(crate) fn new(spec: LiveSpec) -> Self {
+    /// One graph per solution, each with its own dump when `dump` is a dot writer;
+    /// `Ev::live_spec` already printed the branch count.
+    pub(crate) fn new(spec: LiveSpec, tool: &Tool, dump: Option<&StateWriter>, out: &dyn Report) -> EvalResult<Self> {
         let checkers = spec
             .solutions
             .iter()
             .map(|sol| {
+                let writer = match dump {
+                    Some(dump) => dump.open_liveness(tool, out)?,
+                    None => None,
+                };
                 let graph = match sol.tableau {
                     None => Graph::Plain(DiskGraph::new()),
                     Some(_) => Graph::Tableau(TableauDiskGraph::new()),
                 };
-                Mutex::new(Checker { graph, error_node: None })
+                Ok(Mutex::new(Checker { graph, error_node: None, writer }))
             })
-            .collect();
-        LiveCheck { spec, checkers }
+            .collect::<EvalResult<_>>()?;
+        Ok(LiveCheck { spec, checkers })
+    }
+
+    /// `close()`: the dumps, in the order of the solutions.
+    pub(crate) fn close(&self) {
+        for checker in self.checkers.iter() {
+            if let Some(writer) = &checker.lock().writer {
+                writer.close();
+            }
+        }
     }
 
     /// `getNumChecker()`.
@@ -81,16 +98,24 @@ impl LiveCheck {
             match &sol.tableau {
                 None => {
                     let mut c = checker.lock();
-                    let Graph::Plain(g) = &mut c.graph else { unreachable!("a solution without a tableau") };
+                    let Checker { graph, writer, .. } = &mut *c;
+                    let Graph::Plain(g) = graph else { unreachable!("a solution without a tableau") };
                     g.add_init_node(fp.raw(), -1);
+                    if let Some(writer) = writer {
+                        writer.write_state(ev, Node { state, fp, level: 1 })?;
+                    }
                 }
                 Some(tableau) => {
                     for i in 0..tableau.init_count() as u32 {
                         if ev.tableau_consistent(tableau.node(i), state)? {
                             let mut c = checker.lock();
-                            let Graph::Tableau(g) = &mut c.graph else { unreachable!("a solution with a tableau") };
+                            let Checker { graph, writer, .. } = &mut *c;
+                            let Graph::Tableau(g) = graph else { unreachable!("a solution with a tableau") };
                             g.add_init_node(fp.raw(), i as i32);
                             g.record_node(fp.raw(), i as i32);
+                            if let Some(writer) = writer {
+                                writer.write_live_init(ev, LiveNode { state, fp: fp.raw(), tidx: i as i32 })?;
+                            }
                         }
                     }
                 }
@@ -118,15 +143,22 @@ impl LiveCheck {
             match &sol.tableau {
                 None => {
                     let mut c = checker.lock();
-                    let Graph::Plain(g) = &mut c.graph else { unreachable!("a solution without a tableau") };
+                    let Checker { graph, writer, .. } = &mut *c;
+                    let Graph::Plain(g) = graph else { unreachable!("a solution without a tableau") };
                     let mut node0 = g.get_node(fp0);
                     let s = node0.succ_size();
                     node0.set_check_state(&state_bits);
-                    for (sidx, (fp1, _)) in succ_list.iter().enumerate() {
+                    for (sidx, (fp1, s1)) in succ_list.iter().enumerate() {
                         let successor = fp1.raw();
                         let ptr1 = g.get_ptr(successor);
                         if ptr1 == -1 || !node0.trans_exists(successor, -1) {
                             node0.add_transition(successor, -1, slen, alen, Some(&action_bits[sidx * alen..(sidx + 1) * alen]));
+                        }
+                        if let Some(writer) = writer {
+                            // `DotStateWriter` ignores the action checks it is given here.
+                            let flags = if ptr1 == -1 { Flags::Unseen } else { Flags::Seen };
+                            let from = Node { state: s0, fp: cur.fp, level: cur.level };
+                            writer.write_successor(ev, from, Node { state: s1, fp: *fp1, level: cur.level + 1 }, flags, None, None)?;
                         }
                     }
                     if (s == 0 && s == node0.succ_size()) || s < node0.succ_size() {
@@ -145,7 +177,8 @@ impl LiveCheck {
                         }
                     }
                     let mut c = checker.lock();
-                    let Checker { graph, error_node } = &mut *c;
+                    let Checker { graph, error_node, writer } = &mut *c;
+                    let writer = writer.as_ref();
                     let Graph::Tableau(g) = graph else { unreachable!("a solution with a tableau") };
                     let tidxs = g.set_done(fp0);
                     for tidx0 in tidxs {
@@ -160,11 +193,16 @@ impl LiveCheck {
                                 let t1 = t1 as i32;
                                 let ptr1 = g.get_ptr(successor, t1);
                                 if consistency[t1 as usize * n + sidx] && (ptr1 == -1 || !node0.trans_exists(successor, t1)) {
-                                    node0.add_transition(successor, t1, slen, alen, Some(&action_bits[sidx * alen..(sidx + 1) * alen]));
+                                    let checks = &action_bits[sidx * alen..(sidx + 1) * alen];
+                                    node0.add_transition(successor, t1, slen, alen, Some(checks));
+                                    let to = LiveNode { state: s1, fp: successor, tidx: t1 };
+                                    if let Some(writer) = writer {
+                                        writer.write_live_edge(ev, LiveNode { state: s0, fp: fp0, tidx: tidx0 }, to, checks, false)?;
+                                    }
                                     if ptr1 == -1 {
                                         g.record_node(successor, t1);
                                         if is_done {
-                                            late_expand(ev, g, sol, error_node, s1, successor, t1)?;
+                                            late_expand(ev, g, sol, error_node, writer, to)?;
                                         }
                                     }
                                 }
@@ -245,10 +283,10 @@ fn late_expand(
     g: &mut TableauDiskGraph,
     sol: &Solution,
     error_node: &mut Option<(u64, i32)>,
-    s: &State,
-    fp: u64,
-    tidx: i32,
+    writer: Option<&StateWriter>,
+    from: LiveNode<'_>,
 ) -> EvalResult<()> {
+    let LiveNode { state: s, fp, tidx } = from;
     let tableau = sol.tableau.as_ref().expect("a solution with a tableau");
     let check_state_res = ev.live_state_bits(sol, s)?;
     let slen = check_state_res.len();
@@ -271,7 +309,7 @@ fn late_expand(
                 node.add_transition(fp, t1, slen, alen, stutter_bits.as_deref());
                 if ptr1 == -1 {
                     g.record_node(fp, t1);
-                    late_expand(ev, g, sol, error_node, s, fp, t1)?;
+                    late_expand(ev, g, sol, error_node, writer, LiveNode { tidx: t1, ..from })?;
                 }
             }
         }
@@ -297,10 +335,14 @@ fn late_expand(
                 let ptr1 = g.get_ptr(fp1, t1);
                 if ev.tableau_consistent(tnode1, s1)? && (ptr1 == -1 || !node.trans_exists(fp1, t1)) {
                     node.add_transition(fp1, t1, slen, alen, Some(&check_action_res));
+                    let to = LiveNode { state: s1, fp: fp1, tidx: t1 };
+                    if let Some(writer) = writer {
+                        writer.write_live_edge(ev, from, to, &check_action_res, true)?;
+                    }
                     if ptr1 == -1 {
                         g.record_node(fp1, t1);
                         if is_done {
-                            late_expand(ev, g, sol, error_node, s1, fp1, t1)?;
+                            late_expand(ev, g, sol, error_node, writer, to)?;
                         }
                     }
                 }
