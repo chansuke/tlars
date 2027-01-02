@@ -43,7 +43,12 @@ pub(crate) fn model_check(tool: &Tool, session: &Session<'_>) -> Ec {
         {
             return print_process_failure(out, &EvalError::runtime(w.ec, w.message));
         }
-        if let Err(e) = tool.ev(&mut main_locals, out).live_spec() {
+        // The `LiveCheck` opens its dump, which the refusal below leaves with its header only.
+        let live = tool.ev(&mut main_locals, out).live_spec().and_then(|spec| match spec {
+            Some(spec) => crate::liveness::LiveCheck::new(spec, tool, session.state_writer.as_ref(), out).map(drop),
+            None => Ok(()),
+        });
+        if let Err(e) = live {
             return print_process_failure(out, &e);
         }
     }

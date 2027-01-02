@@ -29,9 +29,12 @@ pub(crate) fn model_check(tool: &Tool, session: &crate::session::Session<'_>) ->
     let fpset = crate::fpset::from_options(session.options.fp_bits, None);
     let mut mc = ModelChecker::new(tool, out, fpset, session);
     let result = mc.model_check();
-    // `cleanup(success)`, which runs wherever the summary was printed: the dump is closed,
+    // `cleanup(success)`, which runs wherever the summary was printed: the dumps are closed,
     // then the metadir goes. An early return of `modelCheckImpl` skips both.
     if let Some(success) = *mc.cleanup.lock() {
+        if let Some(live) = &mc.live {
+            live.close();
+        }
         if let Some(writer) = mc.writer {
             writer.close();
         }
@@ -266,7 +269,10 @@ impl<'a> ModelChecker<'a> {
                 Err(e) => return print_process_failure(self.out, &e),
                 Ok(spec) => {
                     let spec = spec.unwrap_or(tlars_tool::LiveSpec { solutions: Box::new([]) });
-                    self.live = Some(LiveCheck::new(spec));
+                    match LiveCheck::new(spec, self.tool, self.writer, self.out) {
+                        Ok(live) => self.live = Some(live),
+                        Err(e) => return print_process_failure(self.out, &e),
+                    }
                 }
             }
             // `if (this.checkLiveness && liveCheck.getNumChecker() == 0)`, ahead of the

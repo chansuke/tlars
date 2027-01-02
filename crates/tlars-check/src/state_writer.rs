@@ -1,16 +1,84 @@
 //! `-dump`: `tlc2.util.StateWriter`, which lists every distinct state, and
-//! `DotStateWriter` (`-dump dot,...`), which writes the state graph in GraphViz.
-//!
-//! Both sit on a `PrintWriter` over the file, so nothing reaches the file before `close()`
-//! unless the dot writer flushes (its header, and each snapshot), and a failed write is
-//! swallowed as `PrintWriter` swallows it.
+//! `DotStateWriter` (`-dump dot,...`), which writes the state graph in GraphViz. With a
+//! temporal property, `DotLivenessStateWriter` writes the behaviour graph to a second file.
+//! All of them sit on a [`PrintWriter`].
 
 use crate::cli::DumpArgs;
-use std::io::Write;
+use std::fmt::Write as _;
+use std::io::Write as _;
 use std::path::Path;
 use tlars_java::JavaHashMap;
 use tlars_java::sync::Mutex;
-use tlars_tool::{ActionId, Aliased, Ev, EvalError, EvalResult, Fp, State};
+use tlars_msg::Report;
+use tlars_tool::{ActionId, Aliased, Ev, EvalError, EvalResult, Fp, State, Tool};
+
+/// `java.io.PrintWriter` over a `FileOutputStream`: a `BufferedWriter` of 8192 chars, then a
+/// `StreamEncoder` of 8192 bytes. A failed write is swallowed. What is still buffered when
+/// the run ends without `close()` is lost, and the sizes decide what a file holds that
+/// several writers share (one liveness writer per solution).
+struct PrintWriter {
+    file: std::fs::File,
+    chars: String,
+    /// The length of `chars` in UTF-16 units.
+    char_count: usize,
+    bytes: Vec<u8>,
+}
+
+impl PrintWriter {
+    const BUFFER: usize = 8192;
+
+    fn new(file: std::fs::File) -> PrintWriter {
+        PrintWriter { file, chars: String::new(), char_count: 0, bytes: Vec::new() }
+    }
+
+    /// `BufferedWriter.flushBuffer()`: the encoder writes its bytes out only when the next
+    /// character does not fit.
+    fn encode(&mut self) {
+        for c in self.chars.chars() {
+            if self.bytes.len() + c.len_utf8() > Self::BUFFER {
+                let _ = self.file.write_all(&self.bytes);
+                self.bytes.clear();
+            }
+            self.bytes.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+        }
+        self.chars.clear();
+        self.char_count = 0;
+    }
+
+    fn flush(&mut self) {
+        self.encode();
+        let _ = self.file.write_all(&self.bytes);
+        self.bytes.clear();
+    }
+}
+
+impl std::fmt::Write for PrintWriter {
+    fn write_str(&mut self, text: &str) -> std::fmt::Result {
+        for c in text.chars() {
+            self.chars.push(c);
+            self.char_count += c.len_utf16();
+            if self.char_count >= Self::BUFFER {
+                self.encode();
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A node of the behaviour graph: a state and the index of its tableau node.
+#[derive(Clone, Copy)]
+pub(crate) struct LiveNode<'s> {
+    pub(crate) state: &'s State,
+    pub(crate) fp: u64,
+    pub(crate) tidx: i32,
+}
+
+impl LiveNode<'_> {
+    /// `<fingerprint>.<tableau node>`, as the graph names the node.
+    fn id(&self) -> String {
+        format!("{}.{}", self.fp as i64, self.tidx)
+    }
+}
 
 /// `IStateWriter.IsUnseen`, `IsSeen` and `IsNotInModel`.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -29,7 +97,9 @@ pub(crate) struct Node<'s> {
 }
 
 pub(crate) struct StateWriter {
-    /// `StateWriter.fname`, resolved against the directory the run started in.
+    /// `StateWriter.fname`.
+    file_name: String,
+    /// `file_name`, resolved against the directory the run started in.
     path: std::path::PathBuf,
     /// Where `snapshot()` copies the file: `fname.replace(".dot", "_snapshot.dot")`.
     snapshot_path: std::path::PathBuf,
@@ -37,7 +107,7 @@ pub(crate) struct StateWriter {
 }
 
 struct Inner {
-    out: std::io::BufWriter<std::fs::File>,
+    out: PrintWriter,
     /// `StateWriter.stateNum`.
     state_num: u64,
     dot: Option<Dot>,
@@ -101,24 +171,91 @@ impl StateWriter {
             ),
         };
         let file_name = if file.starts_with("${metadir}") { file.replace("${metadir}", metadir) } else { file.clone() };
-        let path = cwd.join(&file_name);
+        // The constructor `TLC` calls passes `"strict "` whatever the `strict` flag says;
+        // GraphViz then drops redundant edges.
+        Self::create(&file_name, cwd, "strict ", dot).map_err(|_| file_name)
+    }
+
+    /// `new DotLivenessStateWriter(stateWriter)`, for one solution of `LiveCheck`, or `None`
+    /// if this is not a dot writer. Every solution opens the same file and writes it from
+    /// its start.
+    pub(crate) fn open_liveness(&self, tool: &Tool, out: &dyn Report) -> EvalResult<Option<StateWriter>> {
+        if self.inner.lock().dot.is_none() {
+            return Ok(None);
+        }
+        let file_name = self.file_name.replace(".dot", "_liveness.dot");
+        let dot = Dot {
+            colorize: false,
+            action_labels: false,
+            snapshot: false,
+            constrained: false,
+            stuttering: false,
+            strict: None,
+            rank_to_nodes: JavaHashMap::new(),
+            action_to_colors: JavaHashMap::new(),
+            color_gen: 1,
+        };
+        let globals = tool.globals();
+        Self::create(&file_name, &globals.cwd, "", Some(dot)).map(Some).map_err(|e| {
+            out.raw(&format!("Error: Unable to write to file {file_name}\n"));
+            EvalError::file_not_found(&globals.locale, &file_name, &e)
+        })
+    }
+
+    fn create(file_name: &str, cwd: &Path, prefix: &str, dot: Option<Dot>) -> std::io::Result<StateWriter> {
+        let path = cwd.join(file_name);
         let snapshot_path = cwd.join(file_name.replace(".dot", "_snapshot.dot"));
-        let out = std::fs::File::create(&path).map_err(|_| file_name.clone())?;
-        let mut out = std::io::BufWriter::new(out);
+        let mut out = PrintWriter::new(std::fs::File::create(&path)?);
         if let Some(dot) = &dot {
-            // `prefix + "digraph DiskGraph {\n"`, where the constructor `TLC` calls passes
-            // `"strict "` whatever the `strict` flag says.
-            let _ = out.write_all(b"strict digraph DiskGraph {\n"); // strict removes redundant edges
-            let _ = out.write_all(b"node [shape=box,style=rounded]\n");
+            let _ = write!(out, "{prefix}digraph DiskGraph {{\nnode [shape=box,style=rounded]\n");
             if dot.colorize {
                 let _ = writeln!(out, "edge [colorscheme=\"{DOT_COLOR_SCHEME}\"]");
             }
-            let _ = out.write_all(b"nodesep=0.35;\n");
-            let _ = out.write_all(b"subgraph cluster_graph {\n");
-            let _ = out.write_all(b"color=\"white\";\n");
-            let _ = out.flush();
+            let _ = out.write_str("nodesep=0.35;\nsubgraph cluster_graph {\ncolor=\"white\";\n");
+            out.flush();
         }
-        Ok(StateWriter { path, snapshot_path, inner: Mutex::new(Inner { out, state_num: 1, dot }) })
+        Ok(StateWriter { file_name: file_name.to_string(), path, snapshot_path, inner: Mutex::new(Inner { out, state_num: 1, dot }) })
+    }
+
+    /// `DotLivenessStateWriter.writeState(state, tableauNode)`: an initial node.
+    pub(crate) fn write_live_init(&self, ev: &mut Ev<'_>, node: LiveNode<'_>) -> EvalResult<()> {
+        let mut inner = self.inner.lock();
+        let id = node.id();
+        let _ = write!(inner.out, "\"{id}\" [style = filled] [label=\"");
+        let label = states2dot(&ev.print_state(node.state, None)?);
+        let _ = writeln!(inner.out, "{label}\n#{id}#\"]");
+        Ok(())
+    }
+
+    /// `DotLivenessStateWriter.writeState(state, tableauNode, successor, tableauNodeSuccessor,
+    /// actionChecks, from, length, stateFlags, visualization)`. `late` is an edge of a node
+    /// that appeared after its state was expanded, which TLC passes as `IsSeen` and `DOTTED`.
+    pub(crate) fn write_live_edge(
+        &self,
+        ev: &mut Ev<'_>,
+        from: LiveNode<'_>,
+        to: LiveNode<'_>,
+        action_checks: &[bool],
+        late: bool,
+    ) -> EvalResult<()> {
+        let mut inner = self.inner.lock();
+        let id = to.id();
+        let _ = write!(inner.out, "\"{}\" -> \"{id}\"", from.id());
+        if late {
+            let _ = inner.out.write_str(" [style=\"dotted\"]");
+        }
+        if !action_checks.is_empty() {
+            // `BitVector.toString(from, length, 't', 'f')`, which puts the last bit first.
+            let bits: String = action_checks.iter().rev().map(|&b| if b { 't' } else { 'f' }).collect();
+            let _ = write!(inner.out, " [label=\"[{bits}]\"]");
+        }
+        let _ = inner.out.write_str(";\n");
+        if !late {
+            let _ = write!(inner.out, "\"{id}\" [label=\"");
+            let label = states2dot(&ev.print_state(to.state, None)?);
+            let _ = writeln!(inner.out, "{label}\n#{id}#\"];");
+        }
+        Ok(())
     }
 
     /// `isConstrained()`: only a dot writer asked for it records the states the
@@ -180,7 +317,7 @@ impl StateWriter {
             text.push_str(&format!("{} [label=\"", sfp as i64));
         }
         // Written before the label is evaluated, so that it stays in the file if that fails.
-        let _ = inner.out.write_all(text.as_bytes());
+        let _ = inner.out.write_str(&text);
         if flags != Flags::Seen {
             let label = if ev.tool().globals().difftrace {
                 Self::alias_diff(ev, state.state, successor.state)?
@@ -224,9 +361,9 @@ impl StateWriter {
         let mut inner = self.inner.lock();
         if let Some(dot) = inner.dot.as_ref() {
             let tail = Self::dot_tail(dot);
-            let _ = inner.out.write_all(tail.as_bytes());
+            let _ = inner.out.write_str(&tail);
         }
-        let _ = inner.out.flush();
+        inner.out.flush();
     }
 
     /// `state.evalStateLevelAlias().toString()`.
@@ -327,7 +464,7 @@ impl StateWriter {
             return Ok(());
         }
         let tail = Self::dot_tail(dot);
-        let _ = inner.out.flush();
+        inner.out.flush();
         let copied = std::fs::copy(&self.path, &self.snapshot_path).and_then(|_| {
             let mut f = std::fs::OpenOptions::new().append(true).open(&self.snapshot_path)?;
             f.write_all(tail.as_bytes())
