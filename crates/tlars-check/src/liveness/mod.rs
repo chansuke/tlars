@@ -356,7 +356,7 @@ struct Printable {
 
 fn printable(ev: &mut Ev<'_>, step: &Step, next: &State, trace: &[Step]) -> EvalResult<Printable> {
     let trace: Vec<PartialState> = trace.iter().map(|s| PartialState::from_state(&s.info.state)).collect();
-    let aliased = ev.eval_alias(&PartialState::from_state(&step.info.state), StateRef::Full(next), Some(&trace))?;
+    let aliased = ev.eval_alias(StateRef::Full(&step.info.state), StateRef::Full(next), Some(&trace))?;
     Ok(Printable { label: ev.state_label(&step.info), fp: step.info.fp, aliased, number: step.number })
 }
 
@@ -448,14 +448,14 @@ fn print_error_trace(ev: &mut Ev<'_>, prefix: &[u64]) -> EvalResult<()> {
         if cur_fp != fp {
             let next = successor(ev, states.last().expect("the initial state"), cur_fp)?;
             let last = states.last().expect("the initial state");
-            let aliased = ev.eval_alias(&PartialState::from_state(&last.info.state), StateRef::Full(&next.info.state), None)?;
+            let aliased = ev.eval_alias(StateRef::Full(&last.info.state), StateRef::Full(&next.info.state), None)?;
             printables.push(Printable { label: ev.state_label(&last.info), fp: last.info.fp, aliased, number: last.number });
             states.push(next);
             fp = cur_fp;
         }
     }
     let last = states.last().expect("the initial state");
-    let aliased = ev.eval_alias(&PartialState::from_state(&last.info.state), StateRef::Full(&last.info.state), None)?;
+    let aliased = ev.eval_alias(StateRef::Full(&last.info.state), StateRef::Full(&last.info.state), None)?;
     printables.push(Printable { label: ev.state_label(&last.info), fp: last.info.fp, aliased, number: last.number });
     let all: Vec<State> = states.iter().map(|s| s.info.state.clone()).collect();
     let violated = ev.violated_properties(&all, all.len() - 1)?;

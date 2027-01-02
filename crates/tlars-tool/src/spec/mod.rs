@@ -153,6 +153,7 @@ pub fn build_tool(input: ToolInput<'_>) -> Result<Tool, SpecError> {
         added_model_values: tlars_java::sync::Mutex::new(Vec::new()),
         globals,
         registers: tlars_java::sync::Mutex::new(crate::effects::Registers::default()),
+        start_up_random: tlars_java::sync::Mutex::new(None),
         dfid_no_worker: std::sync::atomic::AtomicBool::new(dfid),
         tlc_eval_values: tlars_java::sync::Mutex::new(std::collections::BTreeMap::new()),
         set_properties: tlars_java::sync::Mutex::new(Vec::new()),
@@ -733,11 +734,9 @@ fn fold_module(tool: &mut Tool, defns: &mut Defns, graph: &SemanticGraph, m: &Mo
         if { tool.ev(&mut locals, out).level_bound(body, &Ctx::EMPTY) }.map_err(uncaught)? != 0 {
             continue;
         }
-        let folded = {
-            let mut ev = tool.ev(&mut locals, out);
-            ev.eval(body, &Ctx::EMPTY, StateRef::Empty, StateRef::Empty, EvalControl::CLEAR)
-                .and_then(|v| v.deep_normalize(&mut ev).map(|()| v))
-        };
+        let folded = tool.at_start_up(out, |ev| {
+            ev.eval(body, &Ctx::EMPTY, StateRef::Empty, StateRef::Empty, EvalControl::CLEAR).and_then(|v| v.deep_normalize(ev).map(|()| v))
+        });
         if let Ok(v) = folded {
             tool.bindings.op_defs[target.index()] = Some(OpBinding::Value(v.clone()));
             // `:367-370`: the name-keyed table takes the value too, but only where it still
@@ -808,10 +807,9 @@ fn fold_substituted_constant(
     }
     let body = graph.op_def(op).body.expect("a user definition has a body");
     let mut locals = WorkerLocals::new(0, tool.globals.seed);
-    let evaluated = {
-        let mut ev = tool.ev(&mut locals, out);
-        ev.eval(body, &Ctx::EMPTY, StateRef::Empty, StateRef::Empty, EvalControl::CLEAR).and_then(|v| v.deep_normalize(&mut ev).map(|()| v))
-    };
+    let evaluated = tool.at_start_up(out, |ev| {
+        ev.eval(body, &Ctx::EMPTY, StateRef::Empty, StateRef::Empty, EvalControl::CLEAR).and_then(|v| v.deep_normalize(ev).map(|()| v))
+    });
     match evaluated {
         Ok(v) => {
             tool.bindings.op_defs[op.index()] = Some(OpBinding::Value(v));
@@ -1024,12 +1022,10 @@ fn process_config(
     // relation is split; `getInitStateSpec()` hands the initial predicates over as they are,
     // so an init predicate that is not a boolean fails during generation, not here.
     let mut actions = Vec::new();
-    {
-        let mut locals = WorkerLocals::new(0, tool.globals.seed);
-        let mut ev = tool.ev(&mut locals, out);
-        if let Some(next) = &next_pred {
-            crate::actions::split_wrapped_next(&mut ev, next.expr, &next.ctx, next.op_def, &next.wraps, &mut actions).map_err(uncaught)?;
-        }
+    if let Some(next) = &next_pred {
+        tool.at_start_up(out, |ev| {
+            crate::actions::split_wrapped_next(ev, next.expr, &next.ctx, next.op_def, &next.wraps, &mut actions).map_err(uncaught)
+        })?;
     }
     tool.init_actions =
         init_preds.iter().enumerate().map(|(i, p)| crate::actions::init_action(&graph, i, p.expr, &p.ctx, p.op_def, &p.wraps)).collect();

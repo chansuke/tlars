@@ -34,7 +34,7 @@ const FAST_TOOL_IDENTITY: &str = "tlc2.tool.impl.FastTool@1b6d3586";
 /// already printed the banner.
 pub(crate) fn model_check(tool: &Tool, session: &Session<'_>) -> Ec {
     let out = &session.reporter;
-    let mut main_locals = WorkerLocals::with_plain_random(0, session.seed);
+    let mut main_locals = tool.main_thread_locals();
     // `AbstractChecker`'s constructor: the warning and the `LiveCheck` for a temporal
     // property come before the assertions below throw.
     if tool.has_liveness() {
@@ -136,8 +136,14 @@ impl tlars_tool::MainChecker for Published {
     fn fpset_put(&self, _fp: tlars_tool::Fp) {
         todo!("M5: TLCExt!PickSuccessor under -dfid, which casts the DFIDModelChecker to a ModelChecker");
     }
-    fn trace_fingerprints(&self, _uid: tlars_tool::TraceUid) -> Vec<tlars_tool::TraceStep> {
-        todo!("M5: TLCExt!Trace under -dfid, where getTraceInfo throws UnsupportedOperationException");
+    fn trace_fingerprints(&self, _uid: Option<tlars_tool::TraceUid>) -> tlars_tool::EvalResult<Vec<tlars_tool::TraceStep>> {
+        Err(EvalError::from(tlars_tool::EvalErrorData {
+            ec: Ec::GENERAL,
+            message: "getTraceInfo(TLCState) not implemented for this AbstractChecker".into(),
+            loc: None,
+            kind: EvalErrorKind::Jvm { class: "java.lang.UnsupportedOperationException" },
+            params: Vec::new(),
+        }))
     }
 }
 
@@ -264,7 +270,7 @@ impl<'a> DfidChecker<'a> {
                         result = Ec::NO_ERROR;
                         self.report_success();
                     }
-                    Some((pred, true)) => self.replay_next(&pred),
+                    Some((pred, true)) => self.replay_next(locals, &pred),
                     Some((_, false)) => {}
                 }
                 break;
@@ -433,11 +439,10 @@ impl<'a> DfidChecker<'a> {
 
     /// The `keepCallStack` branch of `modelCheckImpl`: `doNext` again on the main thread
     /// under a `CallStackTool`, whose stack is printed if it throws.
-    fn replay_next(&self, pred: &State) {
-        let mut locals = WorkerLocals::with_plain_random(0, self.seed);
+    fn replay_next(&self, locals: &mut WorkerLocals, pred: &State) {
         locals.record_call_stack();
         let thrown = {
-            let mut ev = self.tool.ev(&mut locals, self.out);
+            let mut ev = self.tool.ev(locals, self.out);
             match ev.fingerprint(pred) {
                 Ok(fp) => {
                     let mut succs = Vec::new();

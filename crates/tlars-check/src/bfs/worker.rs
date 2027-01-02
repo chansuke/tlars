@@ -77,15 +77,14 @@ impl<'a> Worker<'a> {
             if let Err(Halt::Eval(e)) = &outcome
                 && !std::mem::take(&mut self.sink.failure_reported)
             {
-                mc.next_failed(&cur, None, e.clone());
+                mc.next_failed(&mut ev, &cur, None, e.clone());
             }
             // Deadlock = zero addElement calls, even if every successor was out of model.
             // `doNextFailed` does not rethrow, so the check also runs after the next-state
             // relation failed to evaluate; the error is already recorded then, which leaves
             // `Worker.doNextSetErr` with nothing to print but still runs the postconditions.
             if mc.check_deadlock && generated_before == self.sink.generated {
-                let first = mc.set_err(ErrState::Deadlock { state: cur.clone() });
-                let mut ev = mc.tool.ev(&mut self.locals, mc.out);
+                let first = mc.set_err(&mut ev, ErrState::Deadlock { state: cur.clone() });
                 if first {
                     mc.out.error(tlars_msg::Ec::TLC_DEADLOCK_REACHED, &[]);
                     mc.print_trace_and_stop(&mut ev, &cur, None);
@@ -101,7 +100,7 @@ impl<'a> Worker<'a> {
                     None => Ok(()),
                 };
                 if let Err(e) = stuttering {
-                    mc.next_failed(&cur, None, e);
+                    mc.next_failed(&mut ev, &cur, None, e);
                     self.sink.live_successors = None;
                     return Err(Halt::Stop);
                 }
@@ -113,7 +112,7 @@ impl<'a> Worker<'a> {
                     // under `-continue`, where it records and prints it like any exception.
                     Ok(crate::liveness::Added::Violated) => {
                         mc.queue.finish_all();
-                        mc.set_err_with(super::ErrState::Liveness, tlars_msg::Ec::TLC_INVARIANT_VIOLATED_BEHAVIOR, false);
+                        mc.set_err_with(&mut ev, super::ErrState::Liveness, tlars_msg::Ec::TLC_INVARIANT_VIOLATED_BEHAVIOR, false);
                         let kind = tlars_tool::EvalErrorKind::Jvm { class: "tlc2.tool.INextStateFunctor$InvariantViolatedException" };
                         let data = tlars_tool::EvalErrorData {
                             ec: tlars_msg::Ec::GENERAL,
@@ -122,7 +121,7 @@ impl<'a> Worker<'a> {
                             kind,
                             params: Vec::new(),
                         };
-                        mc.next_failed(&cur, None, tlars_tool::EvalError::from(data));
+                        mc.next_failed(&mut ev, &cur, None, tlars_tool::EvalError::from(data));
                     }
                     Ok(crate::liveness::Added::Done) => {
                         if succs.capacity() > 16 * self.sink.live_multiplier as usize {
@@ -151,7 +150,7 @@ impl Worker<'_> {
     fn live_failed(&mut self, cur: &Queued, succs: &SetOfStates, e: tlars_tool::EvalError) {
         let mc = self.mc;
         if !matches!(e.kind, tlars_tool::EvalErrorKind::Eval | tlars_tool::EvalErrorKind::Runtime) {
-            mc.next_failed(cur, None, e);
+            mc.next_failed(&mut mc.tool.ev(&mut self.locals, mc.out), cur, None, e);
             return;
         }
         if mc.printed_liveness_error_stack.swap(true, Ordering::SeqCst) {
@@ -174,7 +173,7 @@ impl Worker<'_> {
                 e
             }
         };
-        mc.next_failed(cur, None, failure);
+        mc.next_failed(&mut mc.tool.ev(&mut self.locals, mc.out), cur, None, failure);
     }
 }
 
@@ -221,7 +220,7 @@ impl<O: SeenOracle> NextSink for WorkerSink<'_, O> {
             self.mc.stats[slot].generated.store(self.st.generated, Relaxed);
         }
         let Some(mut succ) = ev.complete(s1) else {
-            return Err(self.mc.incomplete(self.cur, action, s1));
+            return Err(self.mc.incomplete(ev, self.cur, action, s1));
         };
         match self.examine(ev, s0, action, &mut succ) {
             Err(Halt::Eval(e)) => {
@@ -230,7 +229,7 @@ impl<O: SeenOracle> NextSink for WorkerSink<'_, O> {
                 // `Worker.run`. A `java.lang.Error` is not caught there, so it arrives
                 // without one and the counterexample ends at the predecessor.
                 let carried = (!is_java_error(&e)).then_some(&succ);
-                self.mc.next_failed(self.cur, carried, e.clone());
+                self.mc.next_failed(ev, self.cur, carried, e.clone());
                 self.st.failure_reported = true;
                 Err(Halt::Eval(e))
             }

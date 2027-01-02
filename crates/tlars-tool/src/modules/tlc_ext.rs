@@ -171,7 +171,7 @@ fn get_trace_impl(ev: &mut Ev<'_>, s0: StateRef<'_>) -> EvalResult<Value> {
         // `getTrace0(s0, getTraceInfo(s0))`: the behaviour that ends at `s0`'s predecessor,
         // then `s0` itself.
         Some(uid) => {
-            let mut records = prefix_records(ev, uid)?;
+            let mut records = prefix_records(ev, Some(uid))?;
             records.push(ev.trace_record(s0)?);
             Ok(Value::tuple(records))
         }
@@ -191,10 +191,7 @@ fn get_trace_impl(ev: &mut Ev<'_>, s0: StateRef<'_>) -> EvalResult<Value> {
             let mut records = if current.is_initial() {
                 vec![ev.trace_record(StateRef::Full(&current))?]
             } else {
-                let Some(uid) = current.uid() else {
-                    return Err(EvalError::unimplemented("TLCExt!Trace over a state the trace store has no record of (M3 unit 6)".into()));
-                };
-                let mut records = prefix_records(ev, uid)?;
+                let mut records = prefix_records(ev, current.uid())?;
                 records.push(ev.trace_record(StateRef::Full(&current))?);
                 ev.restore_expansion(saved);
                 records
@@ -255,12 +252,12 @@ fn simulated_trace(ev: &mut Ev<'_>, s0: StateRef<'_>) -> EvalResult<Value> {
 }
 
 /// `TLCGlobals.mainChecker.getTraceInfo(s)`: the states before the one the trace record
-/// `uid` names, each as `new RecordValue(state)`.
-fn prefix_records(ev: &mut Ev<'_>, uid: crate::state::TraceUid) -> EvalResult<Vec<Value>> {
+/// `uid` names, each as `new RecordValue(state)`. `None` is a state that has no record.
+fn prefix_records(ev: &mut Ev<'_>, uid: Option<crate::state::TraceUid>) -> EvalResult<Vec<Value>> {
     let Some(checker) = ev.tool().main_checker() else {
         return Err(EvalError::unimplemented("TLCExt!Trace with no checker running (TLC raises a NullPointerException)".into()));
     };
-    let records = checker.trace_fingerprints(uid);
+    let records = checker.trace_fingerprints(uid)?;
     // `records.size() - 1`: the record's own fingerprint is dropped, so the reconstruction
     // stops at its predecessor.
     let Some(prefix) = records.split_last().map(|(_, rest)| rest.to_vec()) else { return Ok(Vec::new()) };

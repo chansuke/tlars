@@ -261,7 +261,7 @@ impl<'s> Simulator<'s> {
         if let Some(e) = self.unsupported() {
             return self.out.error(Ec::GENERAL, &[&e.message]);
         }
-        let mut locals = WorkerLocals::with_plain_random(0, self.seed);
+        let mut locals = self.tool.main_thread_locals();
         let res = self.tool.ev(&mut locals, self.out).check_assumptions();
         if res != Ec::NO_ERROR {
             return res;
@@ -523,7 +523,7 @@ impl<'s> Simulator<'s> {
                 last_fp = fp;
                 continue;
             }
-            let aliased = ev.eval_alias(&step.state, StateRef::Partial(successor), None)?;
+            let aliased = ev.eval_alias(StateRef::Partial(&step.state), StateRef::Partial(successor), None)?;
             let prev = if i > 0 && difftrace { last_printed.as_ref() } else { None };
             let shown = ev.print_aliased(&aliased, prev)?;
             let printed_fp = match ev.aliased_fingerprint(&aliased)? {
@@ -703,7 +703,7 @@ fn counter_example(ev: &mut Ev<'_>, trace: &[Step]) -> tlars_tool::EvalResult<Op
     let mut aliases = Vec::with_capacity(trace.len());
     for (i, step) in trace.iter().enumerate() {
         let successor = &trace[(i + 1).min(trace.len() - 1)].state;
-        aliases.push(ev.eval_alias(&step.state, StateRef::Partial(successor), None)?);
+        aliases.push(ev.eval_alias(StateRef::Partial(&step.state), StateRef::Partial(successor), None)?);
     }
     if !ev.tool().has_postconditions() {
         return Ok(None);

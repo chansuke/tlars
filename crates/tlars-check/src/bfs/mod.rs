@@ -12,6 +12,7 @@ mod worker;
 use crate::fpset::FpSet;
 use crate::liveness::LiveCheck;
 use crate::queue::{Queued, StateQueue};
+use crate::state_writer::{Flags, Node};
 use crate::trace::TraceStores;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering::Relaxed;
@@ -146,8 +147,13 @@ impl tlars_tool::MainChecker for Published {
     fn fpset_put(&self, fp: tlars_tool::Fp) {
         let _ = self.fpset.put(fp);
     }
-    fn trace_fingerprints(&self, uid: tlars_tool::TraceUid) -> Vec<tlars_tool::TraceStep> {
-        self.traces.fingerprints_to_uid(uid)
+    fn trace_fingerprints(&self, uid: Option<tlars_tool::TraceUid>) -> tlars_tool::EvalResult<Vec<tlars_tool::TraceStep>> {
+        match uid {
+            Some(uid) => Ok(self.traces.fingerprints_to_uid(uid)),
+            // `workers[state.workerId]` with the `Short.MAX_VALUE` of a state no worker has
+            // written, which the ALIAS that labels a `-dump dot` node reaches.
+            None => Err(EvalError::index_out_of_bounds(i16::MAX as usize, self.stats.len())),
+        }
     }
 }
 
@@ -269,13 +275,15 @@ impl<'a> ModelChecker<'a> {
                 return self.out.error(Ec::TLC_LIVE_FORMULA_TAUTOLOGY, &[]);
             }
         }
-        let mut locals = WorkerLocals::new(0, self.seed);
+        // The main thread's one random stream: a draw in an assumption moves those of the
+        // initial states, and both move those of the re-run after a failure.
+        let mut locals = self.tool.main_thread_locals();
         let assumptions = self.tool.ev(&mut locals, self.out).check_assumptions();
         if assumptions != Ec::NO_ERROR {
             return assumptions;
         }
         self.out.message(Ec::TLC_COMPUTING_INIT, &[]);
-        let mut result = match self.do_init() {
+        let mut result = match self.do_init(&mut locals) {
             Ok(()) => Ec::NO_ERROR,
             // `modelCheckImpl` returns an error code the functor recorded without printing
             // the summary, and prints it only on the exception path
@@ -385,7 +393,7 @@ impl<'a> ModelChecker<'a> {
             }
             self.report_success();
         } else if let Some(pred) = replay {
-            result = self.replay_next_call_stack(&pred);
+            result = self.replay_next_call_stack(&mut locals, &pred);
         }
         self.print_summary(result == Ec::NO_ERROR);
         result
@@ -394,11 +402,10 @@ impl<'a> ModelChecker<'a> {
     /// `doInit` + `DoInitFunctor`: for each initial state in generation order:
     /// isGoodState; if CONSTRAINT holds: fp, FPSet.put, if new: trace record, enqueue,
     /// liveCheck.addInitState; if new *or* out of model: invariants, then implied inits.
-    fn do_init(&mut self) -> Result<(), (Ec, bool)> {
-        let mut locals = WorkerLocals::new(0, self.seed);
+    fn do_init(&mut self, locals: &mut WorkerLocals) -> Result<(), (Ec, bool)> {
         let mut sink = InitSink { mc: self, result: Ec::NO_ERROR, stopped: false, force_checks: false, failed_state: None, kept: None };
         let flow = {
-            let mut ev = self.tool.ev(&mut locals, self.out);
+            let mut ev = self.tool.ev(locals, self.out);
             ev.init_states(&mut sink)
         };
         let (result, errored) = (sink.result, sink.failed_state);
@@ -427,7 +434,7 @@ impl<'a> ModelChecker<'a> {
                 match errored {
                     Some(state) => {
                         let shown = {
-                            let mut ev = self.tool.ev(&mut locals, self.out);
+                            let mut ev = self.tool.ev(locals, self.out);
                             ev.print_state(&state, None)
                         };
                         match shown {
@@ -447,7 +454,7 @@ impl<'a> ModelChecker<'a> {
                         self.out.error(Ec::GENERAL, &[&message]);
                     }
                 }
-                return Err((self.replay_init_call_stack(ec), true));
+                return Err((self.replay_init_call_stack(locals, ec), true));
             }
         }
         if result != Ec::NO_ERROR {
@@ -459,13 +466,12 @@ impl<'a> ModelChecker<'a> {
     /// `doInit(cTool, true)`: TLC re-runs the whole initial-state generation under a
     /// `CallStackTool`, with the invariant checks forced on states already seen. If the
     /// re-run fails again, `TLC_NESTED_EXPRESSION` (2103) becomes the result.
-    fn replay_init_call_stack(&mut self, ec: Ec) -> Ec {
+    fn replay_init_call_stack(&mut self, locals: &mut WorkerLocals, ec: Ec) -> Ec {
         self.initial_states.store(0, Relaxed);
-        let mut locals = WorkerLocals::new(0, self.seed);
         locals.record_call_stack();
         let mut sink = InitSink { mc: self, result: Ec::NO_ERROR, stopped: false, force_checks: true, failed_state: None, kept: None };
         let flow = {
-            let mut ev = self.tool.ev(&mut locals, self.out);
+            let mut ev = self.tool.ev(locals, self.out);
             ev.init_states(&mut sink)
         };
         // As in `doInit`, an exception the functor kept surfaces after generation.
@@ -556,13 +562,18 @@ impl<'a> ModelChecker<'a> {
         );
     }
 
-    /// `setErrState` with the error code and the call-stack flag the caller chose.
-    pub(crate) fn set_err_with(&self, e: ErrState, ec: Ec, keep_call_stack: bool) -> bool {
-        self.err.set(e, ec, keep_call_stack)
+    /// `setErrState` with the error code and the call-stack flag the caller chose, on the
+    /// thread `ev` belongs to.
+    pub(crate) fn set_err_with(&self, ev: &mut Ev<'_>, e: ErrState, ec: Ec, keep_call_stack: bool) -> bool {
+        let recorded = self.err.set(e, ec, keep_call_stack);
+        if recorded {
+            ev.end_expansion();
+        }
+        recorded
     }
 
     /// `setErrState(cur, succ, false, ec)`: a violation, which needs no replay.
-    pub(crate) fn set_err(&self, e: ErrState) -> bool {
+    pub(crate) fn set_err(&self, ev: &mut Ev<'_>, e: ErrState) -> bool {
         let ec = match &e {
             ErrState::InvariantInitial { .. } => Ec::TLC_INVARIANT_VIOLATED_INITIAL,
             ErrState::Invariant { .. } => Ec::TLC_INVARIANT_VIOLATED_BEHAVIOR,
@@ -572,7 +583,7 @@ impl<'a> ModelChecker<'a> {
             ErrState::Eval { error, .. } => eval_error_code(error),
             ErrState::Liveness => Ec::NO_ERROR,
         };
-        self.err.set(e, ec, false)
+        self.set_err_with(ev, e, ec, false)
     }
 
     /// Invariants on a new (or out-of-model) successor, in cfg order. Violation: record,
@@ -598,7 +609,7 @@ impl<'a> ModelChecker<'a> {
                     // being the first error; the postconditions always run.
                     // `isConsole = !this.tlc.done`, read before `doNextSetErr` sets it: so
                     // it is TRUE exactly for the violation whose trace is printed.
-                    let first = self.set_err(ErrState::Invariant { id, pred: cur.clone(), state: succ.clone() });
+                    let first = self.set_err(ev, ErrState::Invariant { id, pred: cur.clone(), state: succ.clone() });
                     if first {
                         self.out.error(Ec::TLC_INVARIANT_VIOLATED_BEHAVIOR, &[&name]);
                         self.print_trace_and_stop(ev, cur, Some(succ));
@@ -610,7 +621,7 @@ impl<'a> ModelChecker<'a> {
                 Err(e) => {
                     // `doNextEvalFailed`: keeps the call stack and reports the invariant's code.
                     let recorded = ErrState::Eval { pred: cur.clone(), succ: Some(succ.clone()), error: e.clone() };
-                    if self.set_err_with(recorded, Ec::TLC_INVARIANT_EVALUATION_FAILED, true) {
+                    if self.set_err_with(ev, recorded, Ec::TLC_INVARIANT_EVALUATION_FAILED, true) {
                         self.out.error(Ec::TLC_INVARIANT_EVALUATION_FAILED, &[&name, &e.message]);
                         self.print_trace_and_stop(ev, cur, Some(succ));
                     }
@@ -636,7 +647,7 @@ impl<'a> ModelChecker<'a> {
                         self.print_trace(ev, cur, Some(Succ::Complete(succ)))?;
                         return Ok(());
                     }
-                    let first = self.set_err(ErrState::ImpliedAction { id, pred: cur.clone(), state: succ.clone() });
+                    let first = self.set_err(ev, ErrState::ImpliedAction { id, pred: cur.clone(), state: succ.clone() });
                     if first {
                         self.out.error(Ec::TLC_ACTION_PROPERTY_VIOLATED_BEHAVIOR, &[&name]);
                         self.print_trace_and_stop(ev, cur, Some(succ));
@@ -647,7 +658,7 @@ impl<'a> ModelChecker<'a> {
                 Err(e) if is_java_error(&e) => return Err(Halt::Eval(e)),
                 Err(e) => {
                     let recorded = ErrState::Eval { pred: cur.clone(), succ: Some(succ.clone()), error: e.clone() };
-                    if self.set_err_with(recorded, Ec::TLC_ACTION_PROPERTY_EVALUATION_FAILED, true) {
+                    if self.set_err_with(ev, recorded, Ec::TLC_ACTION_PROPERTY_EVALUATION_FAILED, true) {
                         self.out.error(Ec::TLC_ACTION_PROPERTY_EVALUATION_FAILED, &[&name, &e.message]);
                         self.print_trace_and_stop(ev, cur, Some(succ));
                     }
@@ -660,12 +671,12 @@ impl<'a> ModelChecker<'a> {
 
     /// `doNextFailed`: maps the error to its EC (stack overflow, TLC bug, eval code, general),
     /// records it, and stops all workers.
-    pub(crate) fn next_failed(&self, cur: &Queued, succ: Option<&State>, e: EvalError) {
-        self.next_failed_at(cur, succ.map(Succ::Complete), e);
+    pub(crate) fn next_failed(&self, ev: &mut Ev<'_>, cur: &Queued, succ: Option<&State>, e: EvalError) {
+        self.next_failed_at(ev, cur, succ.map(Succ::Complete), e);
     }
 
     /// [`Self::next_failed`] for a successor that may be incomplete.
-    fn next_failed_at(&self, cur: &Queued, succ: Option<Succ<'_>>, e: EvalError) {
+    fn next_failed_at(&self, ev: &mut Ev<'_>, cur: &Queued, succ: Option<Succ<'_>>, e: EvalError) {
         let ec = eval_error_code(&e);
         // `doNextFailed`: a stack overflow, an out-of-memory or an assertion error keeps no
         // call stack, because its replay would not reproduce the same frames.
@@ -675,7 +686,7 @@ impl<'a> ModelChecker<'a> {
             Some(Succ::Complete(s)) => Some((*s).clone()),
             _ => None,
         };
-        if self.set_err_with(ErrState::Eval { pred: cur.clone(), succ: recorded_succ, error: e.clone() }, ec, keep) {
+        if self.set_err_with(ev, ErrState::Eval { pred: cur.clone(), succ: recorded_succ, error: e.clone() }, ec, keep) {
             if !(ec == Ec::GENERAL && e.message.is_empty()) {
                 // `MP.printError(ec, e)` with the exception itself: under `EC.GENERAL` that
                 // is `ECGeneralMsg("", throwable)`, not the bare message.
@@ -693,9 +704,7 @@ impl<'a> ModelChecker<'a> {
                     self.out.error(ec, &params);
                 }
             }
-            let mut locals = WorkerLocals::new(0, self.seed);
-            let mut ev = self.tool.ev(&mut locals, self.out);
-            self.print_trace_and_stop_at(&mut ev, cur, succ);
+            self.print_trace_and_stop_at(ev, cur, succ);
         }
     }
 
@@ -703,24 +712,20 @@ impl<'a> ModelChecker<'a> {
     /// checker's report, then `doPostCondition`. Its trace has no record for an incomplete
     /// successor, so it throws an `ArrayIndexOutOfBoundsException`, which `doNextFailed`
     /// reports only where it records it, under `-continue`.
-    fn incomplete(&self, cur: &Queued, action: ActionId, s1: &PartialState) -> tlars_tool::Halt {
-        let first = self.report_incomplete(cur, action, s1);
-        let mut locals = WorkerLocals::new(0, self.seed);
-        let mut ev = self.tool.ev(&mut locals, self.out);
-        self.post_condition_trace(&mut ev, cur, Some(Succ::Partial(s1)), false, first);
+    fn incomplete(&self, ev: &mut Ev<'_>, cur: &Queued, action: ActionId, s1: &PartialState) -> tlars_tool::Halt {
+        let first = self.report_incomplete(ev, cur, action, s1);
+        self.post_condition_trace(ev, cur, Some(Succ::Partial(s1)), false, first);
         let message = format!("Index {} out of bounds for length {}", i16::MAX, self.workers);
         let kind = tlars_tool::EvalErrorKind::Jvm { class: "java.lang.ArrayIndexOutOfBoundsException" };
         let e = EvalError::from(tlars_tool::EvalErrorData { ec: Ec::GENERAL, message, loc: None, kind, params: Vec::new() });
-        self.next_failed_at(cur, Some(Succ::Partial(s1)), e);
+        self.next_failed_at(ev, cur, Some(Succ::Partial(s1)), e);
         Halt::Stop
     }
 
     /// `ModelChecker.doNextSetErr(curState, succState, action)` (`ModelChecker.java:595-617`):
     /// `TLC_STATE_NOT_COMPLETELY_SPECIFIED_NEXT` for `action` from `cur`, if this records it.
-    fn report_incomplete(&self, cur: &Queued, action: ActionId, s1: &PartialState) -> bool {
-        let first = self.set_err(ErrState::Incomplete { pred: cur.clone(), action });
-        let mut locals = WorkerLocals::new(0, self.seed);
-        let mut ev = self.tool.ev(&mut locals, self.out);
+    fn report_incomplete(&self, ev: &mut Ev<'_>, cur: &Queued, action: ActionId, s1: &PartialState) -> bool {
+        let first = self.set_err(ev, ErrState::Incomplete { pred: cur.clone(), action });
         if first {
             let unassigned = ev.unassigned(s1);
             let plural = if unassigned.len() > 1 { "s are" } else { " is" };
@@ -731,7 +736,7 @@ impl<'a> ModelChecker<'a> {
                 let label = ev.action_name(action);
                 self.out.error(Ec::TLC_STATE_NOT_COMPLETELY_SPECIFIED_NEXT, &[&label, plural, &names]);
             }
-            if let Err(e) = self.print_trace(&mut ev, cur, Some(Succ::Partial(s1))) {
+            if let Err(e) = self.print_trace(ev, cur, Some(Succ::Partial(s1))) {
                 let body = tlars_msg::unexpected_exception(java_class(&e), &e.message);
                 self.out.error(Ec::GENERAL, &[&body]);
             }
@@ -833,10 +838,9 @@ impl<'a> ModelChecker<'a> {
 
     /// `modelCheckImpl`'s `keepCallStack` branch (`ModelChecker.java:299-318`): re-run the
     /// failing step with the call stack recorded and print `TLC_NESTED_EXPRESSION`.
-    fn replay_next_call_stack(&self, pred: &Queued) -> Ec {
-        let mut locals = WorkerLocals::new(0, self.seed);
+    fn replay_next_call_stack(&self, locals: &mut WorkerLocals, pred: &Queued) -> Ec {
         locals.record_call_stack();
-        let flow = self.replay_do_next(&mut locals, pred);
+        let flow = self.replay_do_next(locals, pred);
         let stack = locals.take_call_stack().expect("recording was switched on");
         let text = stack.to_tlc_string(self.tool);
         match flow {
@@ -885,7 +889,7 @@ impl<'a> ModelChecker<'a> {
         let mut steps = Vec::with_capacity(trace.len());
         for i in 0..trace.len() {
             let successor = if i + 1 < trace.len() { &trace[i + 1].state } else { &trace[i].state };
-            let aliased = ev.eval_alias(&PartialState::from_state(&trace[i].state), StateRef::Full(successor), None);
+            let aliased = ev.eval_alias(StateRef::Full(&trace[i].state), StateRef::Full(successor), None);
             let Ok(aliased) = aliased else { return };
             // `AliasTLCStateInfo` keeps the original step's number and action, so the
             // counterexample's edges are the actions of the behaviour even where the ALIAS
@@ -1008,7 +1012,7 @@ impl<'a> ModelChecker<'a> {
                 self.out.error(Ec::GENERAL, &[&e.message]);
             }
         }
-        let result = self.replay_init_call_stack(ec);
+        let result = self.replay_init_call_stack(locals, ec);
         self.print_summary(false);
         result
     }
@@ -1030,7 +1034,7 @@ impl<'a> ModelChecker<'a> {
                 // `if (!tool.isGoodState(succState)) return doNextSetErr(curState, succState,
                 // action)`: the checker's report, with no postcondition.
                 let Some(succ) = ev.complete(partial) else {
-                    self.report_incomplete(cur, id, partial);
+                    self.report_incomplete(&mut ev, cur, id, partial);
                     return Ok(());
                 };
                 let succ = &succ;
@@ -1039,6 +1043,12 @@ impl<'a> ModelChecker<'a> {
                 if in_model {
                     let fp = ev.fingerprint(succ)?;
                     unseen = self.fpset.put(fp) == crate::fpset::Seen::New;
+                    // `isSeenState` writes to the dump again.
+                    if let Some(writer) = self.writer {
+                        let flags = if unseen { Flags::Unseen } else { Flags::Seen };
+                        let from = Node { state: &cur.state, fp: cur.fp, level: cur.level };
+                        writer.write_successor(&mut ev, from, Node { state: succ, fp, level: cur.level + 1 }, flags, Some(id), None)?;
+                    }
                     if unseen {
                         ev.coverage_distinct(id);
                     }
@@ -1077,7 +1087,7 @@ impl<'a> ModelChecker<'a> {
                 Some(succ) => {
                     let line =
                         TraceLine { label: ev.state_label(&step), fp: None, next: succ.state_ref(), trace: &[], prev: None, number: 1 };
-                    self.print_line(ev, &PartialState::from_state(&cur.state), line)?;
+                    self.print_line(ev, StateRef::Full(&cur.state), line)?;
                 }
             }
             if let Some(succ) = succ {
@@ -1087,16 +1097,12 @@ impl<'a> ModelChecker<'a> {
         }
         // `getTrace(s1)` is the *argument* of the three-parameter `printTrace`
         // (`ConcurrentTLCTrace.java:208-214`), so the prefix is reconstructed before 2121 is
-        // printed and everything those steps print comes first.
-        let reconstructed = crate::trace::reconstruct(ev, &fps[..fps.len() - 1]);
+        // printed: everything those steps print comes first, and a failure comes instead.
+        let reconstructed = crate::trace::reconstruct(ev, &fps[..fps.len() - 1])?;
         self.out.error(Ec::TLC_BEHAVIOR_UP_TO_THIS_POINT, &[]);
-        let prefix = match reconstructed {
-            Ok(Some(steps)) => steps,
-            Ok(None) => {
-                self.out.error(Ec::TLC_FAILED_TO_RECOVER_INIT, &[]);
-                return Ok(());
-            }
-            Err(e) => return Err(e),
+        let Some(prefix) = reconstructed else {
+            self.out.error(Ec::TLC_FAILED_TO_RECOVER_INIT, &[]);
+            return Ok(());
         };
         // `Trace` is the behaviour up to and including the state being printed, so it grows
         // as the trace is walked.
@@ -1117,7 +1123,7 @@ impl<'a> ModelChecker<'a> {
                 prev: printed.as_ref(),
                 number,
             };
-            printed = Some(self.print_line(ev, &PartialState::from_state(&step.state), line)?);
+            printed = Some(self.print_line(ev, StateRef::Full(&step.state), line)?);
         }
         // `s1` itself is regenerated from the last prefix state only *after* that state has
         // been printed, which is why a `Print` in the next-state relation shows up between
@@ -1142,7 +1148,7 @@ impl<'a> ModelChecker<'a> {
             return Ok(());
         };
         let line = TraceLine { label: ev.state_label(&step), fp: step.fp, next, trace: &trace, prev, number };
-        self.print_line(ev, &PartialState::from_state(&step.state), line)?;
+        self.print_line(ev, StateRef::Full(&step.state), line)?;
         if let Some(succ) = succ {
             self.print_last(ev, cur, succ, &trace, true, number + 1)?;
         }
@@ -1189,9 +1195,13 @@ impl<'a> ModelChecker<'a> {
                     prev: None,
                     number,
                 };
-                self.print_line(ev, &state, line)?;
+                self.print_line(ev, StateRef::Partial(&state), line)?;
                 Ok(true)
             }
+            // After an initial `s1`, `evalAlias(getState(s2, s1), ..)` dereferences the null
+            // without a check (`TLCTrace.java:362-368`). `getState` misses when a
+            // `RandomElement` stream already seeded for `s1` goes on where the search left it.
+            Ok(None) if !suffix => Err(EvalError::null_pointer("Cannot read field \"state\" because \"<parameter1>\" is null".into())),
             Ok(None) => {
                 self.out.error(Ec::TLC_FAILED_TO_RECOVER_INIT, &[]);
                 Ok(false)
@@ -1202,7 +1212,7 @@ impl<'a> ModelChecker<'a> {
 
     /// `StatePrinter.printInvariantViolationStateTraceState`: 2217 with the state number, the
     /// action label, the state and its fingerprint.
-    fn print_line(&self, ev: &mut Ev<'_>, current: &PartialState, line: TraceLine<'_>) -> Result<tlars_tool::Aliased, EvalError> {
+    fn print_line(&self, ev: &mut Ev<'_>, current: StateRef<'_>, line: TraceLine<'_>) -> Result<tlars_tool::Aliased, EvalError> {
         let difftrace = self.tool.globals().difftrace;
         let aliased = ev.eval_alias(current, line.next, Some(line.trace))?;
         let shown = ev.print_aliased(&aliased, if difftrace { line.prev } else { None })?;
@@ -1215,7 +1225,7 @@ impl<'a> ModelChecker<'a> {
             Some(computed) => line.fp.unwrap_or(computed).raw() as i64,
             None => -1,
         };
-        ev.record_trace_state(current, line.number as i32)?;
+        ev.record_trace_state(aliased.original(), line.number as i32)?;
         self.out.state(Ec::TLC_STATE_PRINT2, &[&line.number.to_string(), &line.label, &shown, &fp.to_string()]);
         Ok(aliased)
     }
@@ -1323,7 +1333,7 @@ impl InitSink<'_, '_> {
                 let shown = ev.print_initial_violation(&state)?;
                 mc.out.error(Ec::TLC_INVARIANT_VIOLATED_INITIAL, &[&name, &shown]);
                 if !mc.continue_after_violation {
-                    mc.set_err(ErrState::InvariantInitial { id, state: state.clone() });
+                    mc.set_err(ev, ErrState::InvariantInitial { id, state: state.clone() });
                     self.result = Ec::TLC_INVARIANT_VIOLATED_INITIAL;
                     self.stopped = true;
                     return Err(Halt::Stop);
