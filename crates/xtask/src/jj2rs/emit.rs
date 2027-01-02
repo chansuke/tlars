@@ -1636,7 +1636,7 @@ impl<'c> Emitter<'c> {
             }
             ("valueOf", [a]) => {
                 let (v, t) = self.expr(a);
-                (format!("JStr::of(&{}.java_string())", to_string_arg(&v, &t)), T::Str)
+                (format!("JStr::value_of(&{})", to_string_arg(&v, &t)), T::Str)
             }
             _ => (self.err(format!("String.{name}/{}", args.len())), T::Void),
         }

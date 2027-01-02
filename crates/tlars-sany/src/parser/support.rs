@@ -496,14 +496,19 @@ impl J<PrintStream> {
     }
 }
 
-pub(crate) struct StringBuffer(String);
+/// UTF-16 units, as in Java: SANY appends a string unit by unit, so a surrogate pair goes in
+/// one half at a time.
+pub(crate) struct StringBuffer(Vec<u16>);
 
 impl StringBuffer {
     pub(crate) fn new_0() -> J<StringBuffer> {
-        J::new(StringBuffer(String::new()))
+        J::new(StringBuffer(Vec::new()))
     }
     pub(crate) fn new_1_0(s: JStr) -> J<StringBuffer> {
-        J::new(StringBuffer(s.as_str().to_string()))
+        assert!(!s.is_null(), "NullPointerException");
+        let buffer = Self::new_0();
+        buffer.append_1_0(&s);
+        buffer
     }
     /// The capacity carries no semantics.
     pub(crate) fn new_1_1(_capacity: i32) -> J<StringBuffer> {
@@ -513,32 +518,34 @@ impl StringBuffer {
 
 impl J<StringBuffer> {
     pub(crate) fn append_1_0(&self, x: &dyn JToString) -> J<StringBuffer> {
-        self.jget_mut().0.push_str(&x.java_string());
+        let mut more = Vec::new();
+        push_units(&mut more, x);
+        self.jget_mut().0.extend(more);
         self.clone()
     }
     /// `append(char[])` appends the characters (not the array's `toString`).
     pub(crate) fn append_1_1(&self, chars: JArr<u16>) -> J<StringBuffer> {
-        let s = String::from_utf16_lossy(&chars.jget());
-        self.jget_mut().0.push_str(&s);
+        self.jget_mut().0.extend_from_slice(&chars.jget());
         self.clone()
     }
     /// Truncates (or pads with `\0`) to `len` UTF-16 units.
     pub(crate) fn setLength(&self, len: i32) {
-        let mut units: Vec<u16> = self.jget().0.encode_utf16().collect();
-        units.resize(index(len), 0);
-        self.jget_mut().0 = String::from_utf16_lossy(&units);
+        self.jget_mut().0.resize(index(len), 0);
     }
     pub(crate) fn length(&self) -> i32 {
-        self.jget().0.encode_utf16().count() as i32
+        self.jget().0.len() as i32
     }
     pub(crate) fn toString(&self) -> JStr {
-        JStr::of(&self.jget().0)
+        JStr::from_units(&self.jget().0)
     }
 }
 
 impl JToString for J<StringBuffer> {
     fn java_string(&self) -> String {
-        self.jget().0.clone()
+        String::from_utf16_lossy(&self.jget().0)
+    }
+    fn unpaired_units(&self) -> Option<Vec<u16>> {
+        self.toString().unpaired_units()
     }
 }
 

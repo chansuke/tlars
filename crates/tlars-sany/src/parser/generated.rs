@@ -1730,7 +1730,7 @@ impl TokenMgrError {
         unreachable!("javac: missing return")
     }
     pub(crate) fn LexicalError(mut EOFSeen: bool, mut lexState: i32, mut errorLine: i32, mut errorColumn: i32, mut errorAfter: JStr, mut curChar: u16) -> JResult<JStr> {
-        return Ok(concat(&concat(&concat(&concat(&concat(&concat(&concat(&concat(&JStr::of("Lexical error at line "), &errorLine), &JStr::of(", column ")), &errorColumn), &JStr::of(".  Encountered: ")), &(if EOFSeen { JStr::of("<EOF> ") } else { concat(&concat(&concat(&concat(&concat(&JStr::of("\""), &TokenMgrError::addEscapes(JStr::of(&JChar(curChar).java_string()))?), &JStr::of("\"")), &JStr::of(" (")), &((curChar) as i32)), &JStr::of("), ")) })), &JStr::of("after : \"")), &TokenMgrError::addEscapes(errorAfter.clone())?), &JStr::of("\"")));
+        return Ok(concat(&concat(&concat(&concat(&concat(&concat(&concat(&concat(&JStr::of("Lexical error at line "), &errorLine), &JStr::of(", column ")), &errorColumn), &JStr::of(".  Encountered: ")), &(if EOFSeen { JStr::of("<EOF> ") } else { concat(&concat(&concat(&concat(&concat(&JStr::of("\""), &TokenMgrError::addEscapes(JStr::value_of(&JChar(curChar)))?), &JStr::of("\"")), &JStr::of(" (")), &((curChar) as i32)), &JStr::of("), ")) })), &JStr::of("after : \"")), &TokenMgrError::addEscapes(errorAfter.clone())?), &JStr::of("\"")));
         #[allow(unreachable_code)]
         unreachable!("javac: missing return")
     }
@@ -27163,7 +27163,7 @@ impl J<Context> {
             let mut key: UniqueString = ((p.clone()).jread(|o| o.info.clone())).getName_0_3()?;
             if (b || (!(((Context::statics().jread(|o| o.initialContext.clone())).jread(|o| o.table.clone())).containsKey(Object::of(key.clone()))) && ((naturalsContext.clone()).is_null() || !(((naturalsContext.clone()).jread(|o| o.table.clone())).containsKey(Object::of(key.clone())))))) {
                 let mut symbNode: J<SemanticNodeObj> = ((self.jread(|o| o.table.clone())).get(Object::of(key.clone()))).jread(|o| o.info.clone());
-                let _ = (ctxtEntries.clone()).addElement(concat(&concat(&concat(&concat(&concat(&JStr::of("\nContext Entry: "), &(key.clone()).toString()), &JStr::of("  ")), &JStr::of(&(symbNode.clone()).jread(|o| *o.SemanticNode_myUID()).java_string())), &JStr::of(" ")), &Strings::indentSB(2i32, (symbNode.clone()).toString_2_0((depth).wrapping_sub(1i32), errors.clone())?)?));
+                let _ = (ctxtEntries.clone()).addElement(concat(&concat(&concat(&concat(&concat(&JStr::of("\nContext Entry: "), &(key.clone()).toString()), &JStr::of("  ")), &JStr::value_of(&(symbNode.clone()).jread(|o| *o.SemanticNode_myUID()))), &JStr::of(" ")), &Strings::indentSB(2i32, (symbNode.clone()).toString_2_0((depth).wrapping_sub(1i32), errors.clone())?)?));
             }
             { let __v: J<Pair> = (p.clone()).jread(|o| o.link.clone()); p = __v; };
         }
